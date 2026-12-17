@@ -1,0 +1,113 @@
+"""Background work after a message is stored: parse it and record the outcome."""
+
+import logging
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from tally_chat_logger.db import connect
+from tally_chat_logger.llm import ParseError, parse_workout
+from tally_chat_logger.parsing import ParsedWorkout
+from tally_chat_logger.replies import reply_for_parse
+from tally_chat_logger.telegram import TelegramSendError, send_message
+
+logger = logging.getLogger(__name__)
+
+
+def process_message(conn: psycopg.Connection, raw_message_id: int) -> None:
+    """Parse one pending raw message and store the result on its row.
+
+    Expects an autocommit connection so no transaction is open during the LLM
+    call. Only a row still 'pending' is touched, so a duplicate run is harmless.
+    """
+    row = conn.execute(
+        """
+        SELECT text, external_id FROM raw_messages
+        WHERE id = %s AND parse_status = 'pending'
+        """,
+        (raw_message_id,),
+    ).fetchone()
+    if row is None:
+        return  # already handled, or gone
+
+    text = row["text"]
+    if text.startswith("/"):  # bot commands (/start, ...) are not workouts
+        _finish(conn, raw_message_id, "ignored", None)
+        return
+
+    known = [
+        r["name"] for r in conn.execute("SELECT name FROM exercises ORDER BY name")
+    ]
+    try:
+        workout = parse_workout(text, known)
+    except ParseError as exc:
+        logger.error("parse failed for raw_message %s: %s", raw_message_id, exc)
+        workout = None
+
+    if workout is not None:
+        workout = _drop_unknown_names(workout, known)
+
+    status = "failed" if workout is None else "parsed"
+    # mode="json" turns Decimal into a string, which model_validate reads back.
+    result = None if workout is None else workout.model_dump(mode="json")
+    if _finish(conn, raw_message_id, status, result):
+        _notify(row["external_id"], raw_message_id, workout)
+
+
+def _drop_unknown_names(workout: ParsedWorkout, known: list[str]) -> ParsedWorkout:
+    """Structured output fixes the shape, not the values: the model can still
+    return a name that isn't in the known list. Treat that as unmatched (None),
+    so it takes the unknown-exercise path instead of failing at confirm time."""
+    return workout.model_copy(
+        update={
+            "exercises": [
+                e
+                if e.name is None or e.name in known
+                else e.model_copy(update={"name": None})
+                for e in workout.exercises
+            ]
+        }
+    )
+
+
+def _finish(
+    conn: psycopg.Connection, raw_message_id: int, status: str, result: dict | None
+) -> bool:
+    """Write the outcome; True if this run won the 'pending' guard."""
+    # The status guard repeats here: another run may have finished while we
+    # waited on the model, and its result should win.
+    with conn.transaction():
+        cur = conn.execute(
+            """
+            UPDATE raw_messages
+            SET parse_status = %s, parse_result = %s
+            WHERE id = %s AND parse_status = 'pending'
+            """,
+            (status, None if result is None else Jsonb(result), raw_message_id),
+        )
+        return cur.rowcount == 1
+
+
+def _notify(
+    external_id: str, raw_message_id: int, workout: ParsedWorkout | None
+) -> None:
+    """Tell the user how the parse went. A failed send is logged, not raised: the
+    result is already stored, and the user just sees no buttons."""
+    chat_id = int(external_id.split(":")[0])  # "{chat_id}:{message_id}", see 009
+    text, keyboard = reply_for_parse(raw_message_id, workout)
+    try:
+        send_message(chat_id, text, reply_markup=keyboard)
+    except TelegramSendError:
+        logger.exception("parse reply failed for raw_message %s", raw_message_id)
+
+
+def parse_in_background(raw_message_id: int) -> None:
+    """BackgroundTasks entry point. Owns its connection (the request's is gone by
+    now) and never raises: a crash here must not take the worker thread down."""
+    try:
+        with connect() as conn:
+            conn.autocommit = True
+            process_message(conn, raw_message_id)
+    except Exception:
+        # The row stays 'pending', so it can be found and retried.
+        logger.exception("background parse crashed for raw_message %s", raw_message_id)

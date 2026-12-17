@@ -4,7 +4,12 @@ import httpx
 import pytest
 
 from tally_chat_logger import telegram
-from tally_chat_logger.telegram import TelegramSendError, send_message
+from tally_chat_logger.telegram import (
+    TelegramSendError,
+    answer_callback_query,
+    edit_message_text,
+    send_message,
+)
 
 TOKEN = "123:SECRET-TOKEN"
 
@@ -89,3 +94,60 @@ def test_send_message_errors_never_leak_the_token(fake_telegram, failure):
     # The full traceback, chained exceptions included, is what ends up in the logs.
     printed = "".join(traceback.format_exception(excinfo.value))
     assert TOKEN not in printed
+
+
+def test_send_message_includes_reply_markup_when_given(fake_telegram):
+    calls = fake_telegram()
+    keyboard = {
+        "inline_keyboard": [[{"text": "Confirm", "callback_data": "confirm:1"}]]
+    }
+
+    send_message(424242, "Log this?", reply_markup=keyboard)
+
+    assert calls[0]["json"] == {
+        "chat_id": 424242,
+        "text": "Log this?",
+        "reply_markup": keyboard,
+    }
+
+
+def test_answer_callback_query_posts_the_toast(fake_telegram):
+    calls = fake_telegram()
+
+    answer_callback_query("cb-1", "Logged")
+
+    assert calls[0]["url"] == f"https://api.telegram.org/bot{TOKEN}/answerCallbackQuery"
+    assert calls[0]["json"] == {"callback_query_id": "cb-1", "text": "Logged"}
+
+
+def test_answer_callback_query_without_text_sends_only_the_id(fake_telegram):
+    calls = fake_telegram()
+
+    answer_callback_query("cb-1")
+
+    assert calls[0]["json"] == {"callback_query_id": "cb-1"}
+
+
+def test_edit_message_text_sends_no_reply_markup_so_buttons_disappear(fake_telegram):
+    calls = fake_telegram()
+
+    edit_message_text(424242, 77, "Logged ✓")
+
+    assert calls[0]["url"] == f"https://api.telegram.org/bot{TOKEN}/editMessageText"
+    assert calls[0]["json"] == {"chat_id": 424242, "message_id": 77, "text": "Logged ✓"}
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: answer_callback_query("cb-1", "x"),
+        lambda: edit_message_text(1, 2, "x"),
+    ],
+)
+def test_new_calls_never_leak_the_token_either(fake_telegram, call):
+    fake_telegram(status=401)
+
+    with pytest.raises(TelegramSendError) as excinfo:
+        call()
+
+    assert TOKEN not in "".join(traceback.format_exception(excinfo.value))
