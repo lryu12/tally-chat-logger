@@ -30,7 +30,7 @@ Phase 2, Step 2: LLM parser, add-exercise flow, then live test and eval set
 - [x] Bot replies with summary + Confirm/Cancel buttons (DECISIONS 012)
 - [x] Button taps write activities + lift_sets, idempotent, owner-checked (DECISIONS 013)
 - [ ] Add-exercise flow for names the parser can't match
-- [ ] Verify parser live with a real API key (Render env var set; Neon migration not yet run)
+- [x] Verified live end to end: parse, buttons, Confirm writes to Neon
 - [x] Lift tables migration (exercises + lift_sets; set_index counts per exercise)
 - [ ] Eval set (30-50 messages) and accuracy number
 
@@ -47,10 +47,8 @@ Phase 2, Step 2: LLM parser, add-exercise flow, then live test and eval set
 - Real Render cold start time (not yet measured; record in DECISIONS 008)
 - Neon's policy for inactive free projects (unverified)
 - No pg_dump backup yet
-- Run `alembic upgrade head` on Neon before deploying the parser (adds 'ignored' status)
 - Pending rows from a dead background task have no retry yet
 - Confirm uses received_at as occurred_at; a workout logged late lands on the wrong day
-- Check the registered webhook's allowed_updates (getWebhookInfo) includes callback_query
 - docker compose `migrate` service needs a rebuild to see newer migrations
 
 ## Log
@@ -58,4 +56,5 @@ Phase 2, Step 2: LLM parser, add-exercise flow, then live test and eval set
 - 2026-10-27: webhook stores raw messages and replies "Saved" on Render + Neon
 - 2026-10-28: lift tables migration merged and applied to Neon
 - 2026-12-17: parser schema, LLM call, and background parsing done and tested locally; storage decision in DECISIONS 011
-- 2026-12-17: confirm buttons and DB write done and tested locally (DECISIONS 012, 013); not yet run live
+- 2026-12-17: confirm buttons and DB write done and tested locally (DECISIONS 012, 013)
+- 2026-12-17: live on Render + Neon. First deploy needed a valid ANTHROPIC_API_KEY and the webhook re-registered with callback_query (scripts/set_webhook.sh)
