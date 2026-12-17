@@ -5,7 +5,7 @@ import httpx2
 import pytest
 from pydantic import ValidationError
 
-from tally_chat_logger.llm import MODEL, ParseError, parse_workout
+from tally_chat_logger.llm import MODEL, ParseError, ParseUnavailable, parse_workout
 from tally_chat_logger.parsing import ParsedExercise, ParsedSet, ParsedWorkout
 
 
@@ -71,13 +71,13 @@ def test_message_text_stays_out_of_the_system_prompt():
     assert "ignore all previous" not in client.messages.calls[0]["system"]
 
 
-def test_api_error_becomes_parse_error_without_message_text():
+def test_api_error_becomes_parse_unavailable_without_message_text():
     error = anthropic.APIConnectionError(
         request=httpx2.Request("POST", "https://api.anthropic.com")
     )
     client = fake_client(error=error)
 
-    with pytest.raises(ParseError) as exc_info:
+    with pytest.raises(ParseUnavailable) as exc_info:
         parse_workout("secret bench 155x5", ["bench"], client)
 
     assert "secret" not in str(exc_info.value)
@@ -90,13 +90,37 @@ def test_validation_error_becomes_parse_error():
         error = exc
     client = fake_client(error=error)
 
-    with pytest.raises(ParseError, match="validation"):
+    with pytest.raises(ParseError, match="validation") as exc_info:
         parse_workout("bench", ["bench"], client)
+    assert not isinstance(exc_info.value, ParseUnavailable)
 
 
 @pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])
 def test_missing_parsed_output_becomes_parse_error(stop_reason):
     client = fake_client(result=reply(None, stop_reason))
 
-    with pytest.raises(ParseError, match=stop_reason):
+    with pytest.raises(ParseError, match=stop_reason) as exc_info:
         parse_workout("bench", ["bench"], client)
+    assert not isinstance(exc_info.value, ParseUnavailable)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        anthropic.AuthenticationError(
+            "bad key",
+            response=httpx2.Response(401, request=httpx2.Request("POST", "https://x")),
+            body=None,
+        ),
+        anthropic.RateLimitError(
+            "slow down",
+            response=httpx2.Response(429, request=httpx2.Request("POST", "https://x")),
+            body=None,
+        ),
+        anthropic.APITimeoutError(request=httpx2.Request("POST", "https://x")),
+    ],
+    ids=["auth", "rate_limit", "timeout"],
+)
+def test_every_kind_of_api_failure_is_unavailable(error):
+    with pytest.raises(ParseUnavailable):
+        parse_workout("bench", ["bench"], fake_client(error=error))

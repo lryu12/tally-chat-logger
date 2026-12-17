@@ -6,9 +6,9 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from tally_chat_logger.db import connect
-from tally_chat_logger.llm import ParseError, parse_workout
+from tally_chat_logger.llm import ParseError, ParseUnavailable, parse_workout
 from tally_chat_logger.parsing import ParsedWorkout
-from tally_chat_logger.replies import reply_for_parse
+from tally_chat_logger.replies import UNAVAILABLE_TEXT, reply_for_parse
 from tally_chat_logger.telegram import TelegramSendError, send_message
 
 logger = logging.getLogger(__name__)
@@ -40,6 +40,12 @@ def process_message(conn: psycopg.Connection, raw_message_id: int) -> None:
     ]
     try:
         workout = parse_workout(text, known)
+    except ParseUnavailable as exc:
+        # Our side is broken, not the message: leave the row 'pending' so it can be
+        # retried, and say so instead of blaming the wording.
+        logger.error("parser unavailable for raw_message %s: %s", raw_message_id, exc)
+        _tell(row["external_id"], raw_message_id, UNAVAILABLE_TEXT, None)
+        return
     except ParseError as exc:
         logger.error("parse failed for raw_message %s: %s", raw_message_id, exc)
         workout = None
@@ -91,10 +97,17 @@ def _finish(
 def _notify(
     external_id: str, raw_message_id: int, workout: ParsedWorkout | None
 ) -> None:
-    """Tell the user how the parse went. A failed send is logged, not raised: the
-    result is already stored, and the user just sees no buttons."""
-    chat_id = int(external_id.split(":")[0])  # "{chat_id}:{message_id}", see 009
+    """Tell the user how the parse went."""
     text, keyboard = reply_for_parse(raw_message_id, workout)
+    _tell(external_id, raw_message_id, text, keyboard)
+
+
+def _tell(
+    external_id: str, raw_message_id: int, text: str, keyboard: dict | None
+) -> None:
+    """Send a bot message. A failed send is logged, not raised: the outcome is
+    already stored, and the user just sees no reply or no buttons."""
+    chat_id = int(external_id.split(":")[0])  # "{chat_id}:{message_id}", see 009
     try:
         send_message(chat_id, text, reply_markup=keyboard)
     except TelegramSendError:

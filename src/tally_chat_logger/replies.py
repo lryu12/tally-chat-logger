@@ -62,3 +62,7 @@ def confirmed_text(workout: ParsedWorkout) -> str:
 CANCELLED_TEXT = "Cancelled"
 ALREADY_HANDLED_TEXT = "Already handled"
 SAVE_FAILED_TEXT = "Couldn't save that. Try sending it again."
+UNAVAILABLE_TEXT = (
+    "I can't read messages right now, so I couldn't log that. "
+    "It's saved; send it again in a bit."
+)
