@@ -5,10 +5,11 @@ from collections.abc import Iterator
 from typing import Annotated, Any
 
 import psycopg
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from tally_chat_logger.db import connect
+from tally_chat_logger.processing import parse_in_background
 from tally_chat_logger.telegram import TelegramSendError, send_message
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,7 @@ def _allowed_user_ids() -> set[int]:
 @app.post("/telegram/webhook")
 def telegram_webhook(
     update: dict[str, Any],
+    background_tasks: BackgroundTasks,
     conn: Annotated[psycopg.Connection, Depends(get_conn)],
     x_telegram_bot_api_secret_token: Annotated[str | None, Header()] = None,
 ) -> dict[str, bool]:
@@ -100,14 +102,17 @@ def telegram_webhook(
             (sender_id,),
         ).fetchone()
 
-        conn.execute(
+        # Same no-op DO UPDATE trick as above, so a redelivery also gets its row.
+        stored = conn.execute(
             """
             INSERT INTO raw_messages (user_id, channel, external_id, text)
             VALUES (%s, 'telegram', %s, %s)
-            ON CONFLICT (channel, external_id) DO NOTHING
+            ON CONFLICT (channel, external_id)
+                DO UPDATE SET external_id = EXCLUDED.external_id
+            RETURNING id, parse_status
             """,
             (user["id"], f"{chat_id}:{message_id}", text),
-        )
+        ).fetchone()
 
     # After the commit, so we never say "Saved" for something that isn't. Runs on
     # every delivery, duplicates included, so a retry re-attempts a failed reply.
@@ -116,5 +121,10 @@ def telegram_webhook(
     except TelegramSendError as exc:
         logger.error("reply to %s:%s failed", chat_id, message_id, exc_info=exc)
         raise HTTPException(status_code=502, detail="Reply failed")
+
+    # After the reply: a 502 above skips this, and Telegram's redelivery (a
+    # duplicate, still 'pending') schedules the parse instead.
+    if stored["parse_status"] == "pending":
+        background_tasks.add_task(parse_in_background, stored["id"])
 
     return {"ok": True}

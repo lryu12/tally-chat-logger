@@ -22,6 +22,15 @@ def sent_replies(monkeypatch):
     return replies
 
 
+@pytest.fixture(autouse=True)
+def scheduled_parses(monkeypatch):
+    """Record scheduled parses instead of running them: the real task opens its own
+    connection (blind to the test's uncommitted rows) and calls the LLM."""
+    scheduled = []
+    monkeypatch.setattr(app_module, "parse_in_background", scheduled.append)
+    return scheduled
+
+
 @pytest.fixture
 def webhook_client(conn, monkeypatch):
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", SECRET)
@@ -229,3 +238,73 @@ def test_webhook_failed_reply_returns_502_and_retry_replies(
     assert retry.status_code == 200
     assert sent_replies == [(SENDER_ID, "Saved")]  # only the retry's reply got out
     assert count_messages(conn) == 1  # saved once, despite the failed first reply
+
+
+def raw_message_id(conn, external_id="424242:42"):
+    return conn.execute(
+        "SELECT id FROM raw_messages WHERE external_id = %s", (external_id,)
+    ).fetchone()["id"]
+
+
+def test_webhook_schedules_a_parse_for_a_new_message(
+    webhook_client, conn, scheduled_parses
+):
+    post(webhook_client, make_update())
+
+    assert scheduled_parses == [raw_message_id(conn)]
+
+
+def test_webhook_schedules_the_parse_again_for_a_pending_duplicate(
+    webhook_client, conn, scheduled_parses
+):
+    # The original task may have died with the process; the row is still pending.
+    post(webhook_client, make_update())
+    post(webhook_client, make_update())
+
+    assert scheduled_parses == [raw_message_id(conn)] * 2
+
+
+def test_webhook_does_not_schedule_a_parse_for_an_already_parsed_duplicate(
+    webhook_client, conn, scheduled_parses
+):
+    post(webhook_client, make_update())
+    conn.execute("UPDATE raw_messages SET parse_status = 'parsed'")
+
+    post(webhook_client, make_update())
+
+    assert len(scheduled_parses) == 1  # the first delivery only
+
+
+def test_webhook_schedules_no_parse_when_the_reply_fails_until_the_retry(
+    webhook_client, conn, scheduled_parses, monkeypatch
+):
+    attempts = []
+
+    def flaky_send(chat_id, text):
+        attempts.append(chat_id)
+        if len(attempts) == 1:
+            raise TelegramSendError("Telegram returned 500")
+
+    monkeypatch.setattr(app_module, "send_message", flaky_send)
+
+    post(webhook_client, make_update())
+    assert scheduled_parses == []  # a 502 response carries no background task
+
+    post(webhook_client, make_update())  # Telegram's redelivery
+    assert scheduled_parses == [raw_message_id(conn)]
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        pytest.param(make_update(**{"from": {"id": 999}}), id="not_allowlisted"),
+        pytest.param(make_update(key="edited_message"), id="edited_message"),
+        pytest.param(_update_without_text(), id="no_text"),
+    ],
+)
+def test_webhook_schedules_no_parse_for_ignored_updates(
+    webhook_client, scheduled_parses, update
+):
+    post(webhook_client, update)
+
+    assert scheduled_parses == []
