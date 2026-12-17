@@ -6,21 +6,20 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
 
 class ParsedSet(BaseModel):
     """One group of identical sets: `155x5x3` is weight 155, reps 5, count 3."""
 
-    # TODO [learning target]: constrain these with pydantic.Field. weight >= 0
-    # (bodyweight is 0), reps > 0, count between 1 and a sane cap. These mirror
-    # the CHECKs on lift_sets, so bad model output fails here with a clear
-    # error and not as a CheckViolation at insert time. Prefer Decimal over float
-    # for weight so 137.5 never turns into 137.49999.
-    weight: Decimal
+    # These mirror the CHECKs on lift_sets, so bad model output fails here with
+    # a clear error and not as a CheckViolation at insert time. Decimal, not
+    # float, so 137.5 never turns into 137.49999. The weight cap is well under
+    # the numeric(6, 2) limit, leaving room for kg to lb.
+    weight: Decimal = Field(ge=0, le=1000)
     unit: Literal["lb", "kg"] = "lb"
-    reps: int
-    count: int = 1
+    reps: int = Field(gt=0)
+    count: int = Field(default=1, ge=1, le=20)
 
 
 class ParsedExercise(BaseModel):
@@ -28,17 +27,20 @@ class ParsedExercise(BaseModel):
     # the user typed, so the confirm step can offer to add a new exercise.
     name: str | None
     raw_name: str
-    # TODO [learning target]: require at least one set (hint: Field(min_length=...)).
-    sets: list[ParsedSet]
+    sets: list[ParsedSet] = Field(min_length=1)
 
 
 class ParsedWorkout(BaseModel):
     kind: Literal["lift", "other"]
     exercises: list[ParsedExercise] = []
 
-    # TODO [learning target]: a model_validator(mode="after") that rejects
-    # kind == "lift" with no exercises. Why validate the combination and not just
-    # each field? Each field can be fine while the whole object is not.
+    # Each field can be valid while the whole object is not: an empty exercises
+    # list is fine for "other" but meaningless for "lift".
+    @model_validator(mode="after")
+    def lift_has_exercises(self) -> "ParsedWorkout":
+        if self.kind == "lift" and not self.exercises:
+            raise ValueError("a lift workout needs at least one exercise")
+        return self
 
 
 @dataclass(frozen=True)
@@ -51,13 +53,25 @@ class LiftRow:
     reps: int
 
 
+KG_TO_LB = Decimal("2.20462")
+CENTS = Decimal("0.01")
+
+
 def to_lift_rows(workout: ParsedWorkout) -> list[LiftRow]:
     """Expand a validated workout into one LiftRow per set."""
-    # TODO [learning target]: for each exercise, walk its sets and emit `count`
-    # rows per ParsedSet. set_index starts at 1 and restarts for every exercise
-    # (UNIQUE (activity_id, exercise_id, set_index) in the migration).
-    # TODO [learning target]: convert kg to lb (1 kg = 2.20462 lb) and round to
-    # 2 places with Decimal.quantize, since the column is numeric(6, 2).
-    # TODO [learning target]: raise ValueError if an exercise has name None.
-    # Those are resolved in the confirm step first, never guessed here.
-    raise NotImplementedError
+    # Unresolved names go through the confirm step first, never guessed here.
+    # Checked up front so we never return a partial list.
+    for exercise in workout.exercises:
+        if exercise.name is None:
+            raise ValueError(f"unresolved exercise: {exercise.raw_name!r}")
+
+    rows: list[LiftRow] = []
+    for exercise in workout.exercises:
+        set_index = 1  # restarts per exercise (UNIQUE in the migration)
+        for parsed in exercise.sets:
+            weight = parsed.weight * KG_TO_LB if parsed.unit == "kg" else parsed.weight
+            weight_lb = weight.quantize(CENTS)  # column is numeric(6, 2)
+            for _ in range(parsed.count):
+                rows.append(LiftRow(exercise.name, set_index, weight_lb, parsed.reps))
+                set_index += 1
+    return rows
