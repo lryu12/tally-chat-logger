@@ -89,3 +89,18 @@ def test_send_message_errors_never_leak_the_token(fake_telegram, failure):
     # The full traceback, chained exceptions included, is what ends up in the logs.
     printed = "".join(traceback.format_exception(excinfo.value))
     assert TOKEN not in printed
+
+
+def test_send_message_includes_reply_markup_when_given(fake_telegram):
+    calls = fake_telegram()
+    keyboard = {
+        "inline_keyboard": [[{"text": "Confirm", "callback_data": "confirm:1"}]]
+    }
+
+    send_message(424242, "Log this?", reply_markup=keyboard)
+
+    assert calls[0]["json"] == {
+        "chat_id": 424242,
+        "text": "Log this?",
+        "reply_markup": keyboard,
+    }

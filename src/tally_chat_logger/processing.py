@@ -7,6 +7,9 @@ from psycopg.types.json import Jsonb
 
 from tally_chat_logger.db import connect
 from tally_chat_logger.llm import ParseError, parse_workout
+from tally_chat_logger.parsing import ParsedWorkout
+from tally_chat_logger.replies import reply_for_parse
+from tally_chat_logger.telegram import TelegramSendError, send_message
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +21,10 @@ def process_message(conn: psycopg.Connection, raw_message_id: int) -> None:
     call. Only a row still 'pending' is touched, so a duplicate run is harmless.
     """
     row = conn.execute(
-        "SELECT text FROM raw_messages WHERE id = %s AND parse_status = 'pending'",
+        """
+        SELECT text, external_id FROM raw_messages
+        WHERE id = %s AND parse_status = 'pending'
+        """,
         (raw_message_id,),
     ).fetchone()
     if row is None:
@@ -36,20 +42,23 @@ def process_message(conn: psycopg.Connection, raw_message_id: int) -> None:
         workout = parse_workout(text, known)
     except ParseError as exc:
         logger.error("parse failed for raw_message %s: %s", raw_message_id, exc)
-        _finish(conn, raw_message_id, "failed", None)
-        return
+        workout = None
 
+    status = "failed" if workout is None else "parsed"
     # mode="json" turns Decimal into a string, which model_validate reads back.
-    _finish(conn, raw_message_id, "parsed", workout.model_dump(mode="json"))
+    result = None if workout is None else workout.model_dump(mode="json")
+    if _finish(conn, raw_message_id, status, result):
+        _notify(row["external_id"], raw_message_id, workout)
 
 
 def _finish(
     conn: psycopg.Connection, raw_message_id: int, status: str, result: dict | None
-) -> None:
+) -> bool:
+    """Write the outcome; True if this run won the 'pending' guard."""
     # The status guard repeats here: another run may have finished while we
     # waited on the model, and its result should win.
     with conn.transaction():
-        conn.execute(
+        cur = conn.execute(
             """
             UPDATE raw_messages
             SET parse_status = %s, parse_result = %s
@@ -57,6 +66,20 @@ def _finish(
             """,
             (status, None if result is None else Jsonb(result), raw_message_id),
         )
+        return cur.rowcount == 1
+
+
+def _notify(
+    external_id: str, raw_message_id: int, workout: ParsedWorkout | None
+) -> None:
+    """Tell the user how the parse went. A failed send is logged, not raised: the
+    result is already stored, and the user just sees no buttons."""
+    chat_id = int(external_id.split(":")[0])  # "{chat_id}:{message_id}", see 009
+    text, keyboard = reply_for_parse(raw_message_id, workout)
+    try:
+        send_message(chat_id, text, reply_markup=keyboard)
+    except TelegramSendError:
+        logger.exception("parse reply failed for raw_message %s", raw_message_id)
 
 
 def parse_in_background(raw_message_id: int) -> None:

@@ -17,6 +17,18 @@ WORKOUT = ParsedWorkout(
 )
 
 
+@pytest.fixture(autouse=True)
+def sent_messages(monkeypatch):
+    """Record bot messages instead of calling Telegram: (chat_id, text, keyboard)."""
+    sent = []
+
+    def fake_send(chat_id, text, reply_markup=None):
+        sent.append((chat_id, text, reply_markup))
+
+    monkeypatch.setattr(processing, "send_message", fake_send)
+    return sent
+
+
 @pytest.fixture
 def parse_calls(monkeypatch):
     """Stub the LLM: records (text, known_exercises) and returns WORKOUT."""
@@ -34,7 +46,7 @@ def insert_message(conn, user_id, text="bench 137.5x5x3", status="pending"):
     return conn.execute(
         """
         INSERT INTO raw_messages (user_id, channel, external_id, text, parse_status)
-        VALUES (%s, 'telegram', 'test:1', %s, %s)
+        VALUES (%s, 'telegram', '555:1', %s, %s)
         RETURNING id
         """,
         (user_id, text, status),
@@ -116,3 +128,70 @@ def test_a_result_that_lands_during_the_model_call_wins(conn, user_id, monkeypat
     row = fetch(conn, message_id)
     assert row["parse_status"] == "confirmed"
     assert row["parse_result"] is None  # our late write did not overwrite
+
+
+def test_parsed_lift_sends_summary_with_buttons_to_the_chat(
+    conn, user_id, parse_calls, sent_messages
+):
+    message_id = insert_message(conn, user_id)
+
+    process_message(conn, message_id)
+
+    [(chat_id, text, keyboard)] = sent_messages
+    assert chat_id == 555
+    assert text.startswith("Log this?")
+    assert keyboard["inline_keyboard"][0][0]["callback_data"] == f"confirm:{message_id}"
+
+
+def test_failed_parse_sends_a_retry_hint_without_buttons(
+    conn, user_id, sent_messages, monkeypatch
+):
+    def broken(text, known_exercises):
+        raise ParseError("boom")
+
+    monkeypatch.setattr(processing, "parse_workout", broken)
+
+    process_message(conn, insert_message(conn, user_id))
+
+    [(_, text, keyboard)] = sent_messages
+    assert "reword" in text
+    assert keyboard is None
+
+
+def test_ignored_command_sends_nothing(conn, user_id, parse_calls, sent_messages):
+    process_message(conn, insert_message(conn, user_id, text="/start"))
+
+    assert sent_messages == []
+
+
+def test_a_run_that_lost_the_race_sends_nothing(
+    conn, user_id, sent_messages, monkeypatch
+):
+    message_id = insert_message(conn, user_id)
+
+    def parse_while_another_run_finishes(text, known_exercises):
+        conn.execute(
+            "UPDATE raw_messages SET parse_status = 'confirmed' WHERE id = %s",
+            (message_id,),
+        )
+        return WORKOUT
+
+    monkeypatch.setattr(processing, "parse_workout", parse_while_another_run_finishes)
+
+    process_message(conn, message_id)
+
+    assert sent_messages == []
+
+
+def test_a_failed_send_does_not_undo_the_stored_result(
+    conn, user_id, parse_calls, monkeypatch
+):
+    def down(chat_id, text, reply_markup=None):
+        raise processing.TelegramSendError("Telegram returned 500")
+
+    monkeypatch.setattr(processing, "send_message", down)
+    message_id = insert_message(conn, user_id)
+
+    process_message(conn, message_id)  # must not raise
+
+    assert fetch(conn, message_id)["parse_status"] == "parsed"
