@@ -1,6 +1,7 @@
 """Outbound calls to the Anthropic API: turn one chat message into a ParsedWorkout."""
 
 import logging
+import os
 
 import anthropic
 from pydantic import ValidationError
@@ -47,7 +48,13 @@ def parse_workout(
 
     Raises ParseUnavailable if the API call failed, ParseError if it answered with
     something unusable."""
-    client = client or anthropic.Anthropic(timeout=20)
+    if client is None:
+        # The SDK would raise a bare TypeError at request time, which nothing here
+        # would recognise as "the bot is misconfigured". An empty value counts as unset.
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            logger.error("ANTHROPIC_API_KEY is not set")
+            raise ParseUnavailable("ANTHROPIC_API_KEY is not set")
+        client = anthropic.Anthropic(timeout=20)
     user_content = (
         "Known exercises: " + ", ".join(known_exercises) + f"\n\nMessage:\n{text}"
     )

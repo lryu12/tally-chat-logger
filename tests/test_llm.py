@@ -124,3 +124,14 @@ def test_missing_parsed_output_becomes_parse_error(stop_reason):
 def test_every_kind_of_api_failure_is_unavailable(error):
     with pytest.raises(ParseUnavailable):
         parse_workout("bench", ["bench"], fake_client(error=error))
+
+
+@pytest.mark.parametrize("value", [None, ""], ids=["unset", "empty"])
+def test_a_missing_api_key_is_unavailable_not_a_crash(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", value)
+
+    with pytest.raises(ParseUnavailable, match="ANTHROPIC_API_KEY"):
+        parse_workout("bench 135x5", ["bench"])  # no client: builds the real one
