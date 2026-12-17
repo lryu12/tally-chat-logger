@@ -195,3 +195,33 @@ def test_a_failed_send_does_not_undo_the_stored_result(
     process_message(conn, message_id)  # must not raise
 
     assert fetch(conn, message_id)["parse_status"] == "parsed"
+
+
+def test_a_name_the_model_invented_is_treated_as_unmatched(
+    conn, user_id, sent_messages, monkeypatch
+):
+    invented = ParsedWorkout(
+        kind="lift",
+        exercises=[
+            ParsedExercise(
+                name="bench_press",
+                raw_name="bench",
+                sets=[ParsedSet(weight=135, reps=5)],
+            ),
+            ParsedExercise(
+                name="zercher_squat",  # not in the exercises table
+                raw_name="zercher",
+                sets=[ParsedSet(weight=95, reps=5)],
+            ),
+        ],
+    )
+    monkeypatch.setattr(processing, "parse_workout", lambda text, known: invented)
+    message_id = insert_message(conn, user_id)
+
+    process_message(conn, message_id)
+
+    stored = ParsedWorkout.model_validate(fetch(conn, message_id)["parse_result"])
+    assert [e.name for e in stored.exercises] == ["bench_press", None]
+    [(_, text, keyboard)] = sent_messages
+    assert "zercher" in text
+    assert keyboard is None  # no buttons for something that couldn't be confirmed

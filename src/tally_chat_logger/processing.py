@@ -44,11 +44,30 @@ def process_message(conn: psycopg.Connection, raw_message_id: int) -> None:
         logger.error("parse failed for raw_message %s: %s", raw_message_id, exc)
         workout = None
 
+    if workout is not None:
+        workout = _drop_unknown_names(workout, known)
+
     status = "failed" if workout is None else "parsed"
     # mode="json" turns Decimal into a string, which model_validate reads back.
     result = None if workout is None else workout.model_dump(mode="json")
     if _finish(conn, raw_message_id, status, result):
         _notify(row["external_id"], raw_message_id, workout)
+
+
+def _drop_unknown_names(workout: ParsedWorkout, known: list[str]) -> ParsedWorkout:
+    """Structured output fixes the shape, not the values: the model can still
+    return a name that isn't in the known list. Treat that as unmatched (None),
+    so it takes the unknown-exercise path instead of failing at confirm time."""
+    return workout.model_copy(
+        update={
+            "exercises": [
+                e
+                if e.name is None or e.name in known
+                else e.model_copy(update={"name": None})
+                for e in workout.exercises
+            ]
+        }
+    )
 
 
 def _finish(

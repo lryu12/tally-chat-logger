@@ -53,3 +53,12 @@ def reply_for_parse(
         )
 
     return f"Log this?\n{summarize(workout)}", confirm_keyboard(raw_message_id)
+
+
+def confirmed_text(workout: ParsedWorkout) -> str:
+    return f"Logged ✓\n{summarize(workout)}"
+
+
+CANCELLED_TEXT = "Cancelled"
+ALREADY_HANDLED_TEXT = "Already handled"
+SAVE_FAILED_TEXT = "Couldn't save that. Try sending it again."

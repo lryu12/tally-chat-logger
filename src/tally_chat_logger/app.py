@@ -1,6 +1,7 @@
 import hmac
 import logging
 import os
+import re
 from collections.abc import Iterator
 from typing import Annotated, Any
 
@@ -8,9 +9,21 @@ import psycopg
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from tally_chat_logger.confirm import cancel_workout, confirm_workout
 from tally_chat_logger.db import connect
 from tally_chat_logger.processing import parse_in_background
-from tally_chat_logger.telegram import TelegramSendError, send_message
+from tally_chat_logger.replies import (
+    ALREADY_HANDLED_TEXT,
+    CANCELLED_TEXT,
+    SAVE_FAILED_TEXT,
+    confirmed_text,
+)
+from tally_chat_logger.telegram import (
+    TelegramSendError,
+    answer_callback_query,
+    edit_message_text,
+    send_message,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +70,54 @@ def _allowed_user_ids() -> set[int]:
     return {int(part) for part in raw.split(",") if part.strip()}
 
 
+CALLBACK_DATA = re.compile(r"(confirm|cancel):(\d+)")
+
+
+def _handle_callback(
+    conn: psycopg.Connection, callback: dict[str, Any]
+) -> dict[str, bool]:
+    """A tap on a Confirm/Cancel button. The secret was checked by the caller; here
+    the tapper must be allowlisted and own the row, and the button data is only
+    ever a row id, never workout data."""
+    sender_id = callback.get("from", {}).get("id")
+    match = CALLBACK_DATA.fullmatch(callback.get("data") or "")
+    if sender_id not in _allowed_user_ids() or match is None:
+        return {"ok": True}
+    user = conn.execute(
+        "SELECT id FROM users WHERE telegram_id = %s", (sender_id,)
+    ).fetchone()
+    if user is None:
+        return {"ok": True}
+
+    action, raw_message_id = match.group(1), int(match.group(2))
+    edit_text: str | None
+    try:
+        if action == "confirm":
+            workout = confirm_workout(conn, user["id"], raw_message_id)
+            toast = "Logged" if workout else ALREADY_HANDLED_TEXT
+            edit_text = confirmed_text(workout) if workout else ALREADY_HANDLED_TEXT
+        else:
+            done = cancel_workout(conn, user["id"], raw_message_id)
+            toast = CANCELLED_TEXT if done else ALREADY_HANDLED_TEXT
+            edit_text = toast
+    except ValueError:
+        # The transaction rolled back; the row is still 'parsed' and the buttons stay.
+        logger.exception("confirm failed for raw_message %s", raw_message_id)
+        toast, edit_text = SAVE_FAILED_TEXT, None
+
+    # After the commit, like the "Saved" reply (010): a 502 makes Telegram redeliver
+    # the tap, which then finds the row already handled and still fixes the message.
+    message = callback.get("message") or {}
+    try:
+        answer_callback_query(callback["id"], toast)
+        if edit_text is not None and "message_id" in message:
+            edit_message_text(message["chat"]["id"], message["message_id"], edit_text)
+    except TelegramSendError as exc:
+        logger.error("callback reply failed for %s", raw_message_id, exc_info=exc)
+        raise HTTPException(status_code=502, detail="Reply failed")
+    return {"ok": True}
+
+
 @app.post("/telegram/webhook")
 def telegram_webhook(
     update: dict[str, Any],
@@ -78,6 +139,9 @@ def telegram_webhook(
 
     # Everything below returns 200 when it ignores an update: Telegram retries
     # on non-2xx, and we don't want it resending something we'll never store.
+    if "callback_query" in update:
+        return _handle_callback(conn, update["callback_query"])
+
     message = update.get("message")
     if message is None:
         return {"ok": True}
