@@ -46,8 +46,15 @@ def database_unavailable(
 
 
 def get_conn() -> Iterator[psycopg.Connection]:
-    """Request-scoped connection: opened before the route, closed after it."""
+    """Request-scoped connection: opened before the route, closed after it.
+
+    Autocommit, so every `with conn.transaction():` is the outermost block and
+    really commits. Without it, any statement run earlier (a lookup, say) opens a
+    transaction implicitly, the block becomes a savepoint, and close() rolls the
+    whole thing back: the bot said "Logged" and nothing was saved.
+    """
     conn = connect()
+    conn.autocommit = True
     try:
         yield conn
     finally:
