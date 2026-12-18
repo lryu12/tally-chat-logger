@@ -7,6 +7,7 @@ from psycopg.types.json import Jsonb
 from tally_chat_logger import app as app_module
 from tally_chat_logger.app import app, get_conn
 from tally_chat_logger.parsing import ParsedExercise, ParsedSet, ParsedWorkout
+from tally_chat_logger.replies import add_keyboard, confirm_keyboard
 from tally_chat_logger.telegram import TelegramSendError
 
 SECRET = "test-secret"
@@ -331,7 +332,7 @@ LIFT = ParsedWorkout(
 @pytest.fixture(autouse=True)
 def callback_replies(monkeypatch):
     """Record toasts and message edits instead of calling Telegram."""
-    replies = SimpleNamespace(answers=[], edits=[])
+    replies = SimpleNamespace(answers=[], edits=[], markups=[])
     monkeypatch.setattr(
         app_module,
         "answer_callback_query",
@@ -340,8 +341,9 @@ def callback_replies(monkeypatch):
     monkeypatch.setattr(
         app_module,
         "edit_message_text",
-        lambda chat_id, message_id, text: replies.edits.append(
-            (chat_id, message_id, text)
+        lambda chat_id, message_id, text, reply_markup=None: (
+            replies.edits.append((chat_id, message_id, text)),
+            replies.markups.append(reply_markup),
         ),
     )
     return replies
@@ -525,3 +527,113 @@ def test_failed_acknowledgement_returns_502_and_the_retry_fixes_the_message(
     assert retry.status_code == 200
     assert count_activities(conn) == 1  # logged once, despite the failed reply
     assert callback_replies.edits == [(SENDER_ID, 77, "Already handled")]
+
+
+# --- add and pick taps ---
+
+
+def unresolved(raw_name, *, candidates=(), suggested=None):
+    return ParsedExercise(
+        name=None,
+        raw_name=raw_name,
+        candidates=list(candidates),
+        suggested_name=suggested,
+        sets=[ParsedSet(weight=60, reps=10)],
+    )
+
+
+def exercise_exists(conn, name):
+    return (
+        count(conn, "SELECT count(*) AS n FROM exercises WHERE name = %s", (name,)) == 1
+    )
+
+
+def test_add_tap_creates_the_exercise_and_offers_confirm(
+    webhook_client, conn, callback_replies
+):
+    w = ParsedWorkout(
+        kind="lift",
+        exercises=[unresolved("db bench", suggested="dumbbell_bench_press")],
+    )
+    message_id = parsed_message(conn, workout=w)
+
+    response = post(webhook_client, tap(f"add:{message_id}"))
+
+    assert response.status_code == 200
+    assert exercise_exists(conn, "dumbbell_bench_press")
+    assert status_of(conn, message_id) == "parsed"  # not logged until Confirm
+    assert callback_replies.answers == [("cb-1", "Added")]
+    [(_, _, text)] = callback_replies.edits
+    assert text.startswith("Log this?")
+    assert "dumbbell_bench_press" in text
+    assert callback_replies.markups == [confirm_keyboard(message_id)]
+
+
+def test_pick_tap_resolves_the_exercise_and_offers_confirm(
+    webhook_client, conn, callback_replies
+):
+    ambiguous = unresolved("bench", candidates=["bench_press", "squat"])
+    message_id = parsed_message(
+        conn, workout=ParsedWorkout(kind="lift", exercises=[ambiguous])
+    )
+
+    post(webhook_client, tap(f"pick:{message_id}:0:1"))
+
+    assert callback_replies.answers == [("cb-1", "Picked")]
+    [(_, _, text)] = callback_replies.edits
+    assert "squat" in text
+    assert callback_replies.markups == [confirm_keyboard(message_id)]
+
+
+def test_a_pick_can_lead_to_an_add_before_confirm(
+    webhook_client, conn, callback_replies
+):
+    ambiguous = unresolved("bench", candidates=["bench_press", "squat"])
+    new = unresolved("curls", suggested="dumbbell_curl")
+    w = ParsedWorkout(kind="lift", exercises=[ambiguous, new])
+    message_id = parsed_message(conn, workout=w)
+
+    post(webhook_client, tap(f"pick:{message_id}:0:0"))
+
+    assert callback_replies.markups == [add_keyboard(message_id)]
+
+
+def test_a_stale_add_after_confirming_is_acknowledged_and_does_nothing(
+    webhook_client, conn, callback_replies
+):
+    message_id = parsed_message(conn)
+    post(webhook_client, tap(f"confirm:{message_id}"))
+
+    post(webhook_client, tap(f"add:{message_id}"))
+
+    assert callback_replies.answers[-1] == ("cb-1", "Already handled")
+    assert callback_replies.markups[-1] is None  # the buttons are gone, not re-offered
+
+
+def test_a_pick_with_an_index_that_does_not_exist_changes_nothing(
+    webhook_client, conn, callback_replies
+):
+    ambiguous = unresolved("bench", candidates=["bench_press", "squat"])
+    message_id = parsed_message(
+        conn, workout=ParsedWorkout(kind="lift", exercises=[ambiguous])
+    )
+
+    post(webhook_client, tap(f"pick:{message_id}:0:9"))
+
+    assert callback_replies.answers == [
+        ("cb-1", "Couldn't save that. Try sending it again.")
+    ]
+    assert callback_replies.edits == []
+
+
+@pytest.mark.parametrize(
+    "data",
+    ["pick:1", "pick:1:2", "pick:1:a:b", "confirm:1:2:3", "add:1:0:0", "pick:-1:0:0"],
+)
+def test_button_data_of_the_wrong_shape_is_ignored(
+    webhook_client, callback_replies, data
+):
+    response = post(webhook_client, tap(data))
+
+    assert response.status_code == 200
+    assert callback_replies.answers == []

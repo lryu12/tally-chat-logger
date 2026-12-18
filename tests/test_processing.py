@@ -197,7 +197,7 @@ def test_a_failed_send_does_not_undo_the_stored_result(
     assert fetch(conn, message_id)["parse_status"] == "parsed"
 
 
-def test_a_name_the_model_invented_is_treated_as_unmatched(
+def test_a_name_the_model_invented_is_treated_as_a_new_exercise(
     conn, user_id, sent_messages, monkeypatch
 ):
     invented = ParsedWorkout(
@@ -224,7 +224,8 @@ def test_a_name_the_model_invented_is_treated_as_unmatched(
     assert [e.name for e in stored.exercises] == ["bench_press", None]
     [(_, text, keyboard)] = sent_messages
     assert "zercher" in text
-    assert keyboard is None  # no buttons for something that couldn't be confirmed
+    # Not confirmable as it stands, so the user is offered Add, not Confirm.
+    assert keyboard["inline_keyboard"][0][0]["callback_data"] == f"add:{message_id}"
 
 
 def test_an_unavailable_parser_leaves_the_row_pending_and_blames_us_not_the_message(
@@ -264,3 +265,83 @@ def test_a_pending_row_can_be_parsed_after_an_outage(conn, user_id, monkeypatch)
     process_message(conn, message_id)  # retry
 
     assert fetch(conn, message_id)["parse_status"] == "parsed"
+
+
+def lift_with(exercise):
+    return ParsedWorkout(kind="lift", exercises=[exercise])
+
+
+def ambiguous_bench(candidates):
+    return ParsedExercise(
+        name=None,
+        raw_name="bench",
+        candidates=candidates,
+        sets=[ParsedSet(weight=155, reps=3)],
+    )
+
+
+def test_an_ambiguous_exercise_asks_which_one_with_a_button_per_candidate(
+    conn, user_id, sent_messages, monkeypatch
+):
+    workout = lift_with(ambiguous_bench(["bench_press", "squat"]))
+    monkeypatch.setattr(processing, "parse_workout", lambda text, known: workout)
+    message_id = insert_message(conn, user_id)
+
+    process_message(conn, message_id)
+
+    stored = ParsedWorkout.model_validate(fetch(conn, message_id)["parse_result"])
+    assert stored.exercises[0].candidates == ["bench_press", "squat"]
+    [(_, text, keyboard)] = sent_messages
+    assert '"bench"' in text
+    data = [row[0]["callback_data"] for row in keyboard["inline_keyboard"]]
+    assert data == [
+        f"pick:{message_id}:0:0",
+        f"pick:{message_id}:0:1",
+        f"cancel:{message_id}",
+    ]
+
+
+def test_candidates_the_model_invented_are_dropped(conn, user_id, monkeypatch):
+    # Only one known name is left, so it is not ambiguous: it becomes a new exercise.
+    workout = lift_with(ambiguous_bench(["bench_press", "zercher_press"]))
+    monkeypatch.setattr(processing, "parse_workout", lambda text, known: workout)
+    message_id = insert_message(conn, user_id)
+
+    process_message(conn, message_id)
+
+    stored = ParsedWorkout.model_validate(fetch(conn, message_id)["parse_result"])
+    assert stored.exercises[0].candidates == []
+    assert stored.exercises[0].is_new
+
+
+def test_duplicate_candidates_are_collapsed(conn, user_id, monkeypatch):
+    workout = lift_with(ambiguous_bench(["squat", "squat", "bench_press"]))
+    monkeypatch.setattr(processing, "parse_workout", lambda text, known: workout)
+    message_id = insert_message(conn, user_id)
+
+    process_message(conn, message_id)
+
+    stored = ParsedWorkout.model_validate(fetch(conn, message_id)["parse_result"])
+    assert stored.exercises[0].candidates == ["squat", "bench_press"]
+
+
+def test_a_resolved_exercise_drops_leftover_candidates_and_suggestions(
+    conn, user_id, monkeypatch
+):
+    messy = ParsedExercise(
+        name="squat",
+        raw_name="sq",
+        candidates=["bench_press", "squat"],
+        suggested_name="back_squat",
+        sets=[ParsedSet(weight=225, reps=5)],
+    )
+    monkeypatch.setattr(
+        processing, "parse_workout", lambda text, known: lift_with(messy)
+    )
+    message_id = insert_message(conn, user_id)
+
+    process_message(conn, message_id)
+
+    stored = ParsedWorkout.model_validate(fetch(conn, message_id)["parse_result"])
+    assert stored.exercises[0].candidates == []
+    assert stored.exercises[0].suggested_name is None

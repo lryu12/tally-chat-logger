@@ -51,7 +51,7 @@ def process_message(conn: psycopg.Connection, raw_message_id: int) -> None:
         workout = None
 
     if workout is not None:
-        workout = _drop_unknown_names(workout, known)
+        workout = _clean_exercises(workout, known)
 
     status = "failed" if workout is None else "parsed"
     # mode="json" turns Decimal into a string, which model_validate reads back.
@@ -60,20 +60,24 @@ def process_message(conn: psycopg.Connection, raw_message_id: int) -> None:
         _notify(row["external_id"], raw_message_id, workout)
 
 
-def _drop_unknown_names(workout: ParsedWorkout, known: list[str]) -> ParsedWorkout:
-    """Structured output fixes the shape, not the values: the model can still
-    return a name that isn't in the known list. Treat that as unmatched (None),
-    so it takes the unknown-exercise path instead of failing at confirm time."""
-    return workout.model_copy(
-        update={
-            "exercises": [
-                e
-                if e.name is None or e.name in known
-                else e.model_copy(update={"name": None})
-                for e in workout.exercises
-            ]
-        }
-    )
+def _clean_exercises(workout: ParsedWorkout, known: list[str]) -> ParsedWorkout:
+    """Structured output fixes the shape, not the values, so check every name the
+    model returned against the known list. A name that isn't known is unresolved;
+    candidates keep only known names, deduplicated; fewer than two left means it
+    isn't ambiguous, so it takes the new-exercise path instead of failing later."""
+    cleaned = []
+    for e in workout.exercises:
+        if e.name in known:
+            # Resolved: nothing else about it matters.
+            update = {"candidates": [], "suggested_name": None}
+        else:
+            candidates = list(dict.fromkeys(c for c in e.candidates if c in known))
+            update = {
+                "name": None,
+                "candidates": candidates if len(candidates) >= 2 else [],
+            }
+        cleaned.append(e.model_copy(update=update))
+    return workout.model_copy(update={"exercises": cleaned})
 
 
 def _finish(

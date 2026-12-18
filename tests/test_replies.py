@@ -3,7 +3,13 @@ from decimal import Decimal
 import pytest
 
 from tally_chat_logger.parsing import ParsedExercise, ParsedSet, ParsedWorkout
-from tally_chat_logger.replies import confirm_keyboard, reply_for_parse, summarize
+from tally_chat_logger.replies import (
+    add_keyboard,
+    confirm_keyboard,
+    pick_keyboard,
+    reply_for_parse,
+    summarize,
+)
 
 
 def workout(*exercises: ParsedExercise, kind="lift") -> ParsedWorkout:
@@ -65,13 +71,87 @@ def test_resolved_lift_gets_summary_and_buttons():
     assert keyboard == confirm_keyboard(7)
 
 
-def test_unknown_exercise_gets_a_note_and_no_buttons():
-    w = workout(BENCH, exercise(None, ParsedSet(weight=20, reps=10), raw_name="curls"))
+def test_new_exercise_offers_to_add_it_under_the_suggested_name():
+    new = ParsedExercise(
+        name=None,
+        raw_name="db bench",
+        suggested_name="dumbbell_bench_press",
+        sets=[ParsedSet(weight=60, reps=10)],
+    )
+
+    text, keyboard = reply_for_parse(7, workout(BENCH, new))
+
+    assert "db bench" in text
+    assert "Add as dumbbell_bench_press?" in text
+    assert keyboard == add_keyboard(7)
+
+
+def test_new_exercise_without_a_suggestion_falls_back_to_a_slug_of_what_was_typed():
+    w = workout(exercise(None, ParsedSet(weight=20, reps=10), raw_name="Hammer Curls"))
+
+    text, _ = reply_for_parse(7, w)
+
+    assert "Add as hammer_curls?" in text
+
+
+def test_a_name_that_cannot_be_slugged_gets_no_buttons():
+    w = workout(exercise(None, ParsedSet(weight=20, reps=10), raw_name="???"))
 
     text, keyboard = reply_for_parse(7, w)
 
-    assert "curls" in text
+    assert "rewording" in text
     assert keyboard is None
+
+
+def test_ambiguous_exercise_asks_which_one_with_a_button_per_candidate():
+    ambiguous = ParsedExercise(
+        name=None,
+        raw_name="bench",
+        candidates=["bench_press", "dumbbell_bench_press"],
+        sets=[ParsedSet(weight=155, reps=3, count=3)],
+    )
+
+    text, keyboard = reply_for_parse(7, workout(ambiguous))
+
+    assert '"bench"' in text
+    assert keyboard == pick_keyboard(7, 0, ["bench_press", "dumbbell_bench_press"])
+
+
+def test_pick_buttons_carry_indexes_not_names_and_a_cancel():
+    keyboard = pick_keyboard(7, 2, ["bench_press", "dumbbell_bench_press"])
+
+    data = [row[0]["callback_data"] for row in keyboard["inline_keyboard"]]
+    assert data == ["pick:7:2:0", "pick:7:2:1", "cancel:7"]
+    assert all(len(d.encode()) <= 64 for d in data)
+
+
+def test_ambiguity_is_resolved_before_new_exercises_are_offered():
+    ambiguous = ParsedExercise(
+        name=None,
+        raw_name="bench",
+        candidates=["bench_press", "dumbbell_bench_press"],
+        sets=[ParsedSet(weight=155, reps=3)],
+    )
+    new = exercise(None, ParsedSet(weight=20, reps=10), raw_name="curls")
+
+    _, keyboard = reply_for_parse(7, workout(new, ambiguous))
+
+    assert keyboard["inline_keyboard"][0][0]["callback_data"] == "pick:7:1:0"
+
+
+def test_one_candidate_is_not_ambiguous():
+    w = workout(
+        ParsedExercise(
+            name=None,
+            raw_name="bench",
+            candidates=["bench_press"],
+            sets=[ParsedSet(weight=155, reps=3)],
+        )
+    )
+
+    _, keyboard = reply_for_parse(7, w)
+
+    assert keyboard == add_keyboard(7)  # treated as new, not a one-button question
 
 
 def test_other_workout_gets_no_buttons():

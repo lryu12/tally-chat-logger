@@ -151,3 +151,19 @@ def test_new_calls_never_leak_the_token_either(fake_telegram, call):
         call()
 
     assert TOKEN not in "".join(traceback.format_exception(excinfo.value))
+
+
+def test_edit_message_text_can_attach_a_new_keyboard(fake_telegram):
+    calls = fake_telegram()
+    keyboard = {
+        "inline_keyboard": [[{"text": "Confirm", "callback_data": "confirm:1"}]]
+    }
+
+    edit_message_text(424242, 77, "Log this?", reply_markup=keyboard)
+
+    assert calls[0]["json"] == {
+        "chat_id": 424242,
+        "message_id": 77,
+        "text": "Log this?",
+        "reply_markup": keyboard,
+    }

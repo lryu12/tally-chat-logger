@@ -9,7 +9,12 @@ import psycopg
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from tally_chat_logger.confirm import cancel_workout, confirm_workout
+from tally_chat_logger.confirm import (
+    add_exercises,
+    cancel_workout,
+    confirm_workout,
+    pick_exercise,
+)
 from tally_chat_logger.db import connect
 from tally_chat_logger.processing import parse_in_background
 from tally_chat_logger.replies import (
@@ -17,6 +22,7 @@ from tally_chat_logger.replies import (
     CANCELLED_TEXT,
     SAVE_FAILED_TEXT,
     confirmed_text,
+    reply_for_parse,
 )
 from tally_chat_logger.telegram import (
     TelegramSendError,
@@ -70,18 +76,23 @@ def _allowed_user_ids() -> set[int]:
     return {int(part) for part in raw.split(",") if part.strip()}
 
 
-CALLBACK_DATA = re.compile(r"(confirm|cancel):(\d+)")
+CALLBACK_DATA = re.compile(
+    r"(?P<action>confirm|cancel|add|pick):(?P<id>\d+)(?::(?P<exercise>\d+):(?P<candidate>\d+))?"
+)
 
 
 def _handle_callback(
     conn: psycopg.Connection, callback: dict[str, Any]
 ) -> dict[str, bool]:
-    """A tap on a Confirm/Cancel button. The secret was checked by the caller; here
-    the tapper must be allowlisted and own the row, and the button data is only
-    ever a row id, never workout data."""
+    """A tap on an Add/Pick/Confirm/Cancel button. The secret was checked by the
+    caller; here the tapper must be allowlisted and own the row, and the button data
+    is only a row id and indexes into it, never workout data or names."""
     sender_id = callback.get("from", {}).get("id")
     match = CALLBACK_DATA.fullmatch(callback.get("data") or "")
     if sender_id not in _allowed_user_ids() or match is None:
+        return {"ok": True}
+    # Only a pick carries indexes; any other shape is not one of our buttons.
+    if (match["action"] == "pick") != (match["exercise"] is not None):
         return {"ok": True}
     user = conn.execute(
         "SELECT id FROM users WHERE telegram_id = %s", (sender_id,)
@@ -89,13 +100,32 @@ def _handle_callback(
     if user is None:
         return {"ok": True}
 
-    action, raw_message_id = match.group(1), int(match.group(2))
+    action, raw_message_id = match["action"], int(match["id"])
     edit_text: str | None
+    edit_markup: dict | None = None
     try:
         if action == "confirm":
             workout = confirm_workout(conn, user["id"], raw_message_id)
             toast = "Logged" if workout else ALREADY_HANDLED_TEXT
             edit_text = confirmed_text(workout) if workout else ALREADY_HANDLED_TEXT
+        elif action in ("add", "pick"):
+            if action == "add":
+                workout = add_exercises(conn, user["id"], raw_message_id)
+                toast = "Added"
+            else:
+                workout = pick_exercise(
+                    conn,
+                    user["id"],
+                    raw_message_id,
+                    int(match["exercise"]),
+                    int(match["candidate"]),
+                )
+                toast = "Picked"
+            if workout:
+                # The message moves to its next step: another pick, an add, or Confirm.
+                edit_text, edit_markup = reply_for_parse(raw_message_id, workout)
+            else:
+                toast = edit_text = ALREADY_HANDLED_TEXT
         else:
             done = cancel_workout(conn, user["id"], raw_message_id)
             toast = CANCELLED_TEXT if done else ALREADY_HANDLED_TEXT
@@ -111,7 +141,9 @@ def _handle_callback(
     try:
         answer_callback_query(callback["id"], toast)
         if edit_text is not None and "message_id" in message:
-            edit_message_text(message["chat"]["id"], message["message_id"], edit_text)
+            edit_message_text(
+                message["chat"]["id"], message["message_id"], edit_text, edit_markup
+            )
     except TelegramSendError as exc:
         logger.error("callback reply failed for %s", raw_message_id, exc_info=exc)
         raise HTTPException(status_code=502, detail="Reply failed")

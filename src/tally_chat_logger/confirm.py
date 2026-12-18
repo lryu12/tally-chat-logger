@@ -1,8 +1,116 @@
-"""What happens when the user taps Confirm or Cancel on a parsed workout."""
+"""What happens when the user taps Add, a pick, Confirm, or Cancel on a parsed workout."""
 
 import psycopg
+from psycopg.types.json import Jsonb
 
-from tally_chat_logger.parsing import ParsedWorkout, to_lift_rows
+from tally_chat_logger.parsing import ParsedExercise, ParsedWorkout, to_lift_rows
+
+
+def add_exercises(
+    conn: psycopg.Connection, user_id: int, raw_message_id: int
+) -> ParsedWorkout | None:
+    """Create the new exercises the parser found, and fill in their names.
+
+    Each new exercise becomes a row in `exercises` named by ParsedExercise.new_name
+    (the model's suggestion, slugged); if that name already exists it is reused, not
+    duplicated. Ambiguous exercises are left for pick_exercise. Returns the updated
+    workout, or None if the row is missing, someone else's, or no longer 'parsed'.
+    Safe to repeat: a second call finds nothing left to add. Raises ValueError if a
+    name can't be made or the stored result is unusable; everything rolls back.
+    """
+    with conn.transaction():
+        workout = _load_parsed(conn, user_id, raw_message_id)
+        if workout is None:
+            return None
+
+        resolved = []
+        for exercise in workout.exercises:
+            if exercise.is_new:
+                name = exercise.new_name()
+                conn.execute(
+                    "INSERT INTO exercises (name) VALUES (%s) ON CONFLICT (name) DO NOTHING",
+                    (name,),
+                )
+                exercise = exercise.model_copy(
+                    update={"name": name, "candidates": [], "suggested_name": None}
+                )
+            resolved.append(exercise)
+        return _save_parsed(conn, raw_message_id, workout, resolved)
+
+
+def pick_exercise(
+    conn: psycopg.Connection,
+    user_id: int,
+    raw_message_id: int,
+    exercise_index: int,
+    candidate_index: int,
+) -> ParsedWorkout | None:
+    """Resolve an ambiguous exercise to one of its candidates.
+
+    The indexes come from the button; the name comes from the stored row, never
+    from the client. Returns the updated workout, or None if the row is missing,
+    someone else's, or no longer 'parsed'. Picking again for an exercise that is
+    already resolved changes nothing. Raises ValueError for an index that doesn't
+    exist.
+    """
+    with conn.transaction():
+        workout = _load_parsed(conn, user_id, raw_message_id)
+        if workout is None:
+            return None
+
+        if not 0 <= exercise_index < len(workout.exercises):
+            raise ValueError("no such exercise")
+        exercise = workout.exercises[exercise_index]
+        if exercise.name is not None:
+            return workout  # a repeated tap
+        if not 0 <= candidate_index < len(exercise.candidates):
+            raise ValueError("no such candidate")
+
+        picked = exercise.model_copy(
+            update={
+                "name": exercise.candidates[candidate_index],
+                "candidates": [],
+                "suggested_name": None,
+            }
+        )
+        resolved = list(workout.exercises)
+        resolved[exercise_index] = picked
+        return _save_parsed(conn, raw_message_id, workout, resolved)
+
+
+def _load_parsed(
+    conn: psycopg.Connection, user_id: int, raw_message_id: int
+) -> ParsedWorkout | None:
+    """The parsed lift on a row this user owns that is still 'parsed', locked so two
+    taps at once take turns. None if there isn't one; ValueError if it can't be used."""
+    row = conn.execute(
+        """
+        SELECT parse_result FROM raw_messages
+        WHERE id = %s AND user_id = %s AND parse_status = 'parsed'
+        FOR UPDATE
+        """,
+        (raw_message_id, user_id),
+    ).fetchone()
+    if row is None:
+        return None
+    workout = ParsedWorkout.model_validate(row["parse_result"])
+    if workout.kind != "lift":
+        raise ValueError("only lift workouts have exercises to resolve")
+    return workout
+
+
+def _save_parsed(
+    conn: psycopg.Connection,
+    raw_message_id: int,
+    workout: ParsedWorkout,
+    exercises: list[ParsedExercise],
+) -> ParsedWorkout:
+    updated = workout.model_copy(update={"exercises": exercises})
+    conn.execute(
+        "UPDATE raw_messages SET parse_result = %s WHERE id = %s",
+        (Jsonb(updated.model_dump(mode="json")), raw_message_id),
+    )
+    return updated
 
 
 def confirm_workout(
