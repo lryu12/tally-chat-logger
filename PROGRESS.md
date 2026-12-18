@@ -30,7 +30,8 @@ Phase 2: eval set (30-50 messages) and an accuracy number, including the ambigui
 - [x] Bot replies with summary + Confirm/Cancel buttons (DECISIONS 012)
 - [x] Button taps write activities + lift_sets, idempotent, owner-checked (DECISIONS 013)
 - [x] Resolve names: ask when ambiguous, add new exercises with a model-suggested name (DECISIONS 015)
-- [x] Verified live end to end: parse, buttons, Confirm writes to Neon
+- [x] Verified live: parse and buttons
+- [ ] Verify live that Confirm really writes to Neon (it did not until the get_conn autocommit fix, DECISIONS 016)
 - [x] Lift tables migration (exercises + lift_sets; set_index counts per exercise)
 - [ ] Eval set (30-50 messages) and accuracy number
 
@@ -61,3 +62,4 @@ Phase 2: eval set (30-50 messages) and an accuracy number, including the ambigui
 - 2026-12-17: confirm buttons and DB write done and tested locally (DECISIONS 012, 013)
 - 2026-12-17: live on Render + Neon. First deploy needed a valid ANTHROPIC_API_KEY and the webhook re-registered with callback_query (scripts/set_webhook.sh)
 - 2026-12-18: ambiguity and new-exercise flow built (DECISIONS 015); not yet deployed
+- 2026-12-18: found that confirm/cancel/add/pick taps were never committed (tables empty); fixed by autocommit in get_conn, DECISIONS 016. Workouts confirmed before the fix were not saved and must be resent
