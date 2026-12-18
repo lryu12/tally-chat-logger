@@ -52,8 +52,11 @@ def answer_callback_query(callback_query_id: str, text: str | None = None) -> No
     _call("answerCallbackQuery", payload)
 
 
-def edit_message_text(chat_id: int, message_id: int, text: str) -> None:
+def edit_message_text(
+    chat_id: int, message_id: int, text: str, reply_markup: dict | None = None
+) -> None:
     """Replace a message's text. Omitting reply_markup also removes its buttons."""
-    _call(
-        "editMessageText", {"chat_id": chat_id, "message_id": message_id, "text": text}
-    )
+    payload: dict = {"chat_id": chat_id, "message_id": message_id, "text": text}
+    if reply_markup is not None:
+        payload["reply_markup"] = reply_markup
+    _call("editMessageText", payload)

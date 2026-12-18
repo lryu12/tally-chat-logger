@@ -1,7 +1,7 @@
 # Progress
 
 ## Current focus
-Phase 2, Step 2: LLM parser, add-exercise flow, then live test and eval set
+Phase 2: eval set (30-50 messages) and an accuracy number, including the ambiguity cases
 
 ## Phases
 ### Phase 0: Setup
@@ -29,7 +29,7 @@ Phase 2, Step 2: LLM parser, add-exercise flow, then live test and eval set
 - [x] Background parse after "Saved"; result on raw_messages (DECISIONS 011; 'ignored' migration)
 - [x] Bot replies with summary + Confirm/Cancel buttons (DECISIONS 012)
 - [x] Button taps write activities + lift_sets, idempotent, owner-checked (DECISIONS 013)
-- [ ] Add-exercise flow for names the parser can't match
+- [x] Resolve names: ask when ambiguous, add new exercises with a model-suggested name (DECISIONS 015)
 - [x] Verified live end to end: parse, buttons, Confirm writes to Neon
 - [x] Lift tables migration (exercises + lift_sets; set_index counts per exercise)
 - [ ] Eval set (30-50 messages) and accuracy number
@@ -48,6 +48,8 @@ Phase 2, Step 2: LLM parser, add-exercise flow, then live test and eval set
 - Neon's policy for inactive free projects (unverified)
 - No pg_dump backup yet
 - Pending rows from a dead background task have no retry yet
+- Nothing remembers my exercise choices ("bench" asks every time): an exercise_aliases table is the fix
+- Ambiguity has no "none of these" button; cancel and reword
 - Confirm uses received_at as occurred_at; a workout logged late lands on the wrong day
 - docker compose `migrate` service needs a rebuild to see newer migrations
 
@@ -58,3 +60,4 @@ Phase 2, Step 2: LLM parser, add-exercise flow, then live test and eval set
 - 2026-12-17: parser schema, LLM call, and background parsing done and tested locally; storage decision in DECISIONS 011
 - 2026-12-17: confirm buttons and DB write done and tested locally (DECISIONS 012, 013)
 - 2026-12-17: live on Render + Neon. First deploy needed a valid ANTHROPIC_API_KEY and the webhook re-registered with callback_query (scripts/set_webhook.sh)
+- 2026-12-18: ambiguity and new-exercise flow built (DECISIONS 015); not yet deployed

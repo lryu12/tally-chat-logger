@@ -35,22 +35,61 @@ def confirm_keyboard(raw_message_id: int) -> dict:
     }
 
 
+def add_keyboard(raw_message_id: int) -> dict:
+    """Offer to create the exercises the parser couldn't match."""
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "Add", "callback_data": f"add:{raw_message_id}"},
+                {"text": "Cancel", "callback_data": f"cancel:{raw_message_id}"},
+            ]
+        ]
+    }
+
+
+def pick_keyboard(
+    raw_message_id: int, exercise_index: int, candidates: list[str]
+) -> dict:
+    """One button per candidate. The data holds indexes into the stored row, so the
+    server reads the chosen name itself."""
+    rows = [
+        [
+            {
+                "text": name,
+                "callback_data": f"pick:{raw_message_id}:{exercise_index}:{i}",
+            }
+        ]
+        for i, name in enumerate(candidates)
+    ]
+    rows.append([{"text": "Cancel", "callback_data": f"cancel:{raw_message_id}"}])
+    return {"inline_keyboard": rows}
+
+
 def reply_for_parse(
     raw_message_id: int, workout: ParsedWorkout | None
 ) -> tuple[str, dict | None]:
-    """The (text, keyboard) to send after a parse. `workout` is None if it failed."""
+    """The (text, keyboard) to send after a parse, or after each step that resolves
+    part of one. `workout` is None if the parse failed. Ambiguous exercises come
+    first, then new ones; Confirm only appears once every name is resolved."""
     if workout is None:
         return "Couldn't parse that message. Try rewording it.", None
     if workout.kind == "other":
         return "That doesn't look like a lift, so I didn't log it.", None
 
-    unknown = [e.raw_name for e in workout.exercises if e.name is None]
-    if unknown:
-        # The Add-exercise flow comes later; for now just say what's missing.
-        return (
-            f"I don't recognise: {', '.join(unknown)}. Add it to your exercises first.",
-            None,
-        )
+    for index, exercise in enumerate(workout.exercises):
+        if exercise.is_ambiguous:
+            text = f'Which one is "{exercise.raw_name}"?\n\n{summarize(workout)}'
+            return text, pick_keyboard(raw_message_id, index, exercise.candidates)
+
+    new = [e for e in workout.exercises if e.is_new]
+    if new:
+        typed = ", ".join(e.raw_name for e in new)
+        try:
+            names = ", ".join(e.new_name() for e in new)
+        except ValueError:  # e.g. the "name" was only punctuation
+            return f"I don't recognise: {typed}. Try rewording it.", None
+        text = f"I don't recognise: {typed}.\nAdd as {names}?\n\n{summarize(workout)}"
+        return text, add_keyboard(raw_message_id)
 
     return f"Log this?\n{summarize(workout)}", confirm_keyboard(raw_message_id)
 

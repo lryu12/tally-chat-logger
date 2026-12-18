@@ -2,6 +2,7 @@
 anything touches the database. The model reports what it read; code does the
 arithmetic (kg to lb) and the counting (expanding `count` into rows)."""
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
@@ -23,11 +24,29 @@ class ParsedSet(BaseModel):
 
 
 class ParsedExercise(BaseModel):
-    # None when nothing in the known-exercises list matched; raw_name is what
-    # the user typed, so the confirm step can offer to add a new exercise.
+    # The known exercise this is, or None if unresolved. raw_name is what the user
+    # typed. An unresolved exercise is either ambiguous (candidates holds two or
+    # more known names it could be, e.g. "bench") or new (suggested_name is the
+    # model's canonical name for it). Names from the model are checked against the
+    # known list before they are stored; see processing._clean_exercises.
     name: str | None
     raw_name: str
+    candidates: list[str] = []
+    suggested_name: str | None = None
     sets: list[ParsedSet] = Field(min_length=1)
+
+    @property
+    def is_ambiguous(self) -> bool:
+        return self.name is None and len(self.candidates) >= 2
+
+    @property
+    def is_new(self) -> bool:
+        return self.name is None and not self.is_ambiguous
+
+    def new_name(self) -> str:
+        """The exercises.name to create for a new exercise. The model's suggestion
+        is only a hint: it goes through exercise_slug like anything typed by hand."""
+        return exercise_slug(self.suggested_name or self.raw_name)
 
 
 class ParsedWorkout(BaseModel):
@@ -51,6 +70,16 @@ class LiftRow:
     set_index: int
     weight_lb: Decimal
     reps: int
+
+
+def exercise_slug(raw_name: str) -> str:
+    """The exercises.name for something the user typed: lowercase, runs of anything
+    else become one underscore ("Incline DB press!" -> "incline_db_press"). The
+    table requires lowercase; the length cap stops junk from becoming a name."""
+    slug = re.sub(r"[^a-z0-9]+", "_", raw_name.lower()).strip("_")[:50].strip("_")
+    if not slug:
+        raise ValueError("cannot make an exercise name from that")
+    return slug
 
 
 KG_TO_LB = Decimal("2.20462")
