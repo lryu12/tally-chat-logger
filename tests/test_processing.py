@@ -1,7 +1,7 @@
 import pytest
 
 from tally_chat_logger import processing
-from tally_chat_logger.llm import ParseError
+from tally_chat_logger.llm import ParseError, ParseUnavailable
 from tally_chat_logger.parsing import ParsedExercise, ParsedSet, ParsedWorkout
 from tally_chat_logger.processing import process_message
 
@@ -225,3 +225,42 @@ def test_a_name_the_model_invented_is_treated_as_unmatched(
     [(_, text, keyboard)] = sent_messages
     assert "zercher" in text
     assert keyboard is None  # no buttons for something that couldn't be confirmed
+
+
+def test_an_unavailable_parser_leaves_the_row_pending_and_blames_us_not_the_message(
+    conn, user_id, sent_messages, monkeypatch
+):
+    def down(text, known_exercises):
+        raise ParseUnavailable("Anthropic call failed: AuthenticationError")
+
+    monkeypatch.setattr(processing, "parse_workout", down)
+    message_id = insert_message(conn, user_id)
+
+    process_message(conn, message_id)
+
+    row = fetch(conn, message_id)
+    assert row["parse_status"] == "pending"  # retryable, not marked failed
+    assert row["parse_result"] is None
+    [(chat_id, text, keyboard)] = sent_messages
+    assert chat_id == 555
+    assert "reword" not in text  # the wording was fine
+    assert "send it again" in text
+    assert keyboard is None
+
+
+def test_a_pending_row_can_be_parsed_after_an_outage(conn, user_id, monkeypatch):
+    calls = []
+
+    def flaky(text, known_exercises):
+        calls.append(text)
+        if len(calls) == 1:
+            raise ParseUnavailable("Anthropic call failed: APIConnectionError")
+        return WORKOUT
+
+    monkeypatch.setattr(processing, "parse_workout", flaky)
+    message_id = insert_message(conn, user_id)
+
+    process_message(conn, message_id)  # outage
+    process_message(conn, message_id)  # retry
+
+    assert fetch(conn, message_id)["parse_status"] == "parsed"
