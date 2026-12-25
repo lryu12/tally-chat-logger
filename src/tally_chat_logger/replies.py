@@ -1,6 +1,12 @@
 """What the bot says back about a parse. Pure functions: no I/O, easy to test."""
 
-from tally_chat_logger.parsing import ParsedSet, ParsedWorkout
+from tally_chat_logger.parsing import (
+    ParsedRun,
+    ParsedSet,
+    ParsedWorkout,
+    format_clock,
+    to_run_values,
+)
 
 
 def _number(value) -> str:
@@ -13,8 +19,22 @@ def _line(name: str, parsed: ParsedSet) -> str:
     return f"{name} — {_number(parsed.weight)} {parsed.unit} × {parsed.reps}{sets}"
 
 
+def _run_line(run: ParsedRun) -> str:
+    values = to_run_values(run)
+    unit = values.display_unit
+    distance = format(values.display_distance.normalize(), "f")
+    heart = f", avg HR {values.avg_heart_rate}" if values.avg_heart_rate else ""
+    return (
+        f"Run — {distance} {unit} in {format_clock(values.duration_s)} "
+        f"({format_clock(values.pace_seconds)}/{unit}){heart}"
+    )
+
+
 def summarize(workout: ParsedWorkout) -> str:
-    """One line per group of identical sets, for the confirm message."""
+    """One line per group of identical sets (or the run), for the confirm message."""
+    if workout.kind == "run":
+        assert workout.run is not None  # ParsedWorkout guarantees it
+        return _run_line(workout.run)
     return "\n".join(
         _line(exercise.name or exercise.raw_name, parsed)
         for exercise in workout.exercises
@@ -74,7 +94,9 @@ def reply_for_parse(
     if workout is None:
         return "Couldn't parse that message. Try rewording it.", None
     if workout.kind == "other":
-        return "That doesn't look like a lift, so I didn't log it.", None
+        return "I only log lifts and runs, one per message, so I didn't log that.", None
+    if workout.kind == "run":
+        return f"Log this?\n{summarize(workout)}", confirm_keyboard(raw_message_id)
 
     for index, exercise in enumerate(workout.exercises):
         if exercise.is_ambiguous:

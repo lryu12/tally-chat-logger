@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 
 from tally_chat_logger.db import connect
 from tally_chat_logger.llm import ParseError, ParseUnavailable, parse_workout
-from tally_chat_logger.parsing import ParsedWorkout
+from tally_chat_logger.parsing import ParsedWorkout, to_run_values
 from tally_chat_logger.replies import UNAVAILABLE_TEXT, reply_for_parse
 from tally_chat_logger.telegram import TelegramSendError, send_message
 
@@ -52,6 +52,14 @@ def process_message(conn: psycopg.Connection, raw_message_id: int) -> None:
 
     if workout is not None:
         workout = _clean_exercises(workout, known)
+    if workout is not None and workout.kind == "run":
+        try:
+            to_run_values(workout.run)  # the same conversion Confirm will use
+        except ValueError as exc:
+            # Readable but not storable (say, a distance that rounds to zero): fail it
+            # now, not as a Confirm button that can never work.
+            logger.error("unusable run for raw_message %s: %s", raw_message_id, exc)
+            workout = None
 
     status = "failed" if workout is None else "parsed"
     # mode="json" turns Decimal into a string, which model_validate reads back.

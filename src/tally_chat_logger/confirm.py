@@ -3,7 +3,13 @@
 import psycopg
 from psycopg.types.json import Jsonb
 
-from tally_chat_logger.parsing import ParsedExercise, ParsedWorkout, to_lift_rows
+from tally_chat_logger.activities import insert_run
+from tally_chat_logger.parsing import (
+    ParsedExercise,
+    ParsedWorkout,
+    to_lift_rows,
+    to_run_values,
+)
 
 
 def add_exercises(
@@ -116,7 +122,8 @@ def _save_parsed(
 def confirm_workout(
     conn: psycopg.Connection, user_id: int, raw_message_id: int
 ) -> ParsedWorkout | None:
-    """Write the parsed workout as an activity with its lift_sets.
+    """Write the parsed workout: a lift as an activity with its lift_sets, a run as an
+    activity with its runs row.
 
     Returns the workout, or None if there was nothing to confirm: the row doesn't
     exist, belongs to another user, or is no longer 'parsed' (a double tap or a
@@ -138,52 +145,89 @@ def confirm_workout(
 
         # ValidationError is a ValueError, so a malformed stored result lands here too.
         workout = ParsedWorkout.model_validate(row["parse_result"])
-        if workout.kind != "lift":
-            raise ValueError("only lift workouts can be confirmed")
-        lift_rows = to_lift_rows(workout)
-
-        exercise_ids = {
-            r["name"]: r["id"]
-            for r in conn.execute(
-                "SELECT id, name FROM exercises WHERE name = ANY(%s)",
-                ([lift.exercise for lift in lift_rows],),
-            )
-        }
-        missing = {lift.exercise for lift in lift_rows} - exercise_ids.keys()
-        if missing:
-            raise ValueError(f"unknown exercises: {sorted(missing)}")
-
-        # occurred_at is when the message arrived; a logged-late workout lands on
-        # the wrong day until the parser extracts dates.
-        activity_id = conn.execute(
-            """
-            INSERT INTO activities
-                (user_id, type, occurred_at, source, external_id, raw_message_id)
-            VALUES (%s, 'lift', %s, 'telegram', %s, %s)
-            RETURNING id
-            """,
-            (user_id, row["received_at"], row["external_id"], raw_message_id),
-        ).fetchone()["id"]
-
-        with conn.cursor() as cur:
-            cur.executemany(
-                """
-                INSERT INTO lift_sets
-                    (activity_id, exercise_id, set_index, weight_lb, reps)
-                VALUES (%s, %s, %s, %s, %s)
-                """,
-                [
-                    (
-                        activity_id,
-                        exercise_ids[lift.exercise],
-                        lift.set_index,
-                        lift.weight_lb,
-                        lift.reps,
-                    )
-                    for lift in lift_rows
-                ],
-            )
+        if workout.kind == "lift":
+            _write_lift(conn, user_id, raw_message_id, row, workout)
+        elif workout.kind == "run":
+            _write_run(conn, user_id, raw_message_id, row, workout)
+        else:
+            raise ValueError("only lifts and runs can be confirmed")
     return workout
+
+
+def _write_lift(
+    conn: psycopg.Connection,
+    user_id: int,
+    raw_message_id: int,
+    row: dict,
+    workout: ParsedWorkout,
+) -> None:
+    lift_rows = to_lift_rows(workout)
+
+    exercise_ids = {
+        r["name"]: r["id"]
+        for r in conn.execute(
+            "SELECT id, name FROM exercises WHERE name = ANY(%s)",
+            ([lift.exercise for lift in lift_rows],),
+        )
+    }
+    missing = {lift.exercise for lift in lift_rows} - exercise_ids.keys()
+    if missing:
+        raise ValueError(f"unknown exercises: {sorted(missing)}")
+
+    # occurred_at is when the message arrived; a logged-late workout lands on
+    # the wrong day until the parser extracts dates.
+    activity_id = conn.execute(
+        """
+        INSERT INTO activities
+            (user_id, type, occurred_at, source, external_id, raw_message_id)
+        VALUES (%s, 'lift', %s, 'telegram', %s, %s)
+        RETURNING id
+        """,
+        (user_id, row["received_at"], row["external_id"], raw_message_id),
+    ).fetchone()["id"]
+
+    with conn.cursor() as cur:
+        cur.executemany(
+            """
+            INSERT INTO lift_sets
+                (activity_id, exercise_id, set_index, weight_lb, reps)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            [
+                (
+                    activity_id,
+                    exercise_ids[lift.exercise],
+                    lift.set_index,
+                    lift.weight_lb,
+                    lift.reps,
+                )
+                for lift in lift_rows
+            ],
+        )
+
+
+def _write_run(
+    conn: psycopg.Connection,
+    user_id: int,
+    raw_message_id: int,
+    row: dict,
+    workout: ParsedWorkout,
+) -> None:
+    assert workout.run is not None  # ParsedWorkout guarantees it for a run
+    values = to_run_values(workout.run)
+    # insert_run is idempotent on (user, source, external_id); inside this transaction
+    # it is a savepoint, so a failure here rolls the status flip back too.
+    insert_run(
+        conn,
+        user_id=user_id,
+        occurred_at=row["received_at"],
+        source="telegram",
+        external_id=row["external_id"],
+        raw_message_id=raw_message_id,
+        distance_m=values.distance_m,
+        duration_s=values.duration_s,
+        avg_heart_rate=values.avg_heart_rate,
+    )
 
 
 def cancel_workout(conn: psycopg.Connection, user_id: int, raw_message_id: int) -> bool:

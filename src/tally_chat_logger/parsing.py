@@ -4,7 +4,7 @@ arithmetic (kg to lb) and the counting (expanding `count` into rows)."""
 
 import re
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -49,16 +49,48 @@ class ParsedExercise(BaseModel):
         return exercise_slug(self.suggested_name or self.raw_name)
 
 
+CENTS = Decimal("0.01")  # lift weight and run distance both use numeric(.., 2)
+DEFAULT_RUN_UNIT: Literal["km", "mi"] = "km"  # a distance with no unit means this
+METERS_PER = {"m": Decimal(1), "km": Decimal(1000), "mi": Decimal("1609.344")}
+
+
+class ParsedRun(BaseModel):
+    """What the model read from a run message. Times stay as written ("27:40") and
+    are parsed in code, so the model never does the arithmetic."""
+
+    distance: Decimal = Field(gt=0, le=1000)
+    distance_unit: Literal["km", "mi", "m"] | None = None  # None: the message gave none
+    time: str | None = None  # total time, "mm:ss" or "h:mm:ss"
+    pace: str | None = None  # per km or per mile, "m:ss"
+    pace_unit: Literal["km", "mi"] | None = None
+    avg_heart_rate: int | None = Field(default=None, ge=30, le=250)
+
+    @model_validator(mode="after")
+    def has_a_readable_time_or_pace(self) -> "ParsedRun":
+        if self.time is None and self.pace is None:
+            raise ValueError("a run needs a time or a pace")
+        for text in (self.time, self.pace):
+            if text is not None:
+                parse_clock(text)  # raises ValueError for anything unreadable
+        return self
+
+
 class ParsedWorkout(BaseModel):
-    kind: Literal["lift", "other"]
+    kind: Literal["lift", "run", "other"]
     exercises: list[ParsedExercise] = []
+    run: ParsedRun | None = None
 
     # Each field can be valid while the whole object is not: an empty exercises
-    # list is fine for "other" but meaningless for "lift".
+    # list is fine for "other" but meaningless for "lift", and run details belong
+    # to a run and nothing else.
     @model_validator(mode="after")
-    def lift_has_exercises(self) -> "ParsedWorkout":
+    def shape_matches_kind(self) -> "ParsedWorkout":
         if self.kind == "lift" and not self.exercises:
             raise ValueError("a lift workout needs at least one exercise")
+        if self.kind == "run" and self.run is None:
+            raise ValueError("a run workout needs run details")
+        if self.kind != "run" and self.run is not None:
+            raise ValueError("run details only belong to a run")
         return self
 
 
@@ -83,7 +115,6 @@ def exercise_slug(raw_name: str) -> str:
 
 
 KG_TO_LB = Decimal("2.20462")
-CENTS = Decimal("0.01")
 
 
 def to_lift_rows(workout: ParsedWorkout) -> list[LiftRow]:
@@ -104,3 +135,77 @@ def to_lift_rows(workout: ParsedWorkout) -> list[LiftRow]:
                 rows.append(LiftRow(exercise.name, set_index, weight_lb, parsed.reps))
                 set_index += 1
     return rows
+
+
+_CLOCK = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})")
+
+
+def parse_clock(text: str) -> int:
+    """Seconds in "mm:ss" or "h:mm:ss"; ValueError for anything else. Strict on
+    purpose: a loosely read "27" could be minutes or seconds."""
+    match = _CLOCK.fullmatch(text.strip())
+    if match is None:
+        raise ValueError(f"not a time: {text!r}")
+    hours, minutes, seconds = int(match[1] or 0), int(match[2]), int(match[3])
+    if seconds >= 60 or (match[1] is not None and minutes >= 60):
+        raise ValueError(f"not a time: {text!r}")
+    total = hours * 3600 + minutes * 60 + seconds
+    if total <= 0:
+        raise ValueError(f"not a time: {text!r}")
+    return total
+
+
+def format_clock(seconds: int) -> str:
+    """The inverse of parse_clock: 1660 -> "27:40", 3930 -> "1:05:30"."""
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+@dataclass(frozen=True)
+class RunValues:
+    """A run in the units the database stores, plus what the reply shows."""
+
+    distance_m: Decimal
+    duration_s: int
+    avg_heart_rate: int | None
+    display_unit: Literal["km", "mi"]  # the unit to show distance and pace in
+
+    @property
+    def display_distance(self) -> Decimal:
+        return (self.distance_m / METERS_PER[self.display_unit]).quantize(CENTS)
+
+    @property
+    def pace_seconds(self) -> int:
+        """Seconds per display unit, rounded to the nearest second."""
+        per_unit = self.distance_m / METERS_PER[self.display_unit]
+        return int(
+            (Decimal(self.duration_s) / per_unit).to_integral_value(ROUND_HALF_UP)
+        )
+
+
+def to_run_values(run: ParsedRun) -> RunValues:
+    """Resolve a parsed run into metres and seconds. An unstated distance unit is
+    DEFAULT_RUN_UNIT; a pace with no unit follows the distance's unit. With both a
+    time and a pace the time wins, since it is what actually happened."""
+    unit = run.distance_unit or DEFAULT_RUN_UNIT
+    distance_m = (run.distance * METERS_PER[unit]).quantize(CENTS)
+    if distance_m <= 0:
+        raise ValueError("distance rounds to zero")
+    display_unit: Literal["km", "mi"] = "mi" if unit == "mi" else "km"
+
+    if run.time is not None:
+        duration_s = parse_clock(run.time)
+    else:
+        assert run.pace is not None  # ParsedRun guarantees a time or a pace
+        pace_unit = run.pace_unit or display_unit
+        distance_in_pace_unit = distance_m / METERS_PER[pace_unit]
+        duration_s = int(
+            (parse_clock(run.pace) * distance_in_pace_unit).to_integral_value(
+                ROUND_HALF_UP
+            )
+        )
+        if duration_s <= 0:
+            raise ValueError("duration rounds to zero")
+
+    return RunValues(distance_m, duration_s, run.avg_heart_rate, display_unit)

@@ -15,8 +15,18 @@ MODEL = "claude-haiku-5-5"
 SYSTEM_PROMPT = """\
 You extract workout logs from short chat messages.
 
-Set kind to "lift" when the message logs weight training, otherwise "other"
-(runs, questions, chit-chat, commands).
+Set kind to "lift" when the message logs weight training, "run" when it logs a run,
+otherwise "other" (questions, chit-chat, commands, or a message that logs more than
+one activity: the user sends one per message).
+
+For a run, fill in run and leave exercises empty. Copy times as written and do no
+arithmetic:
+- distance: the number, with distance_unit "km", "mi" or "m" (`5k` is 5 km, `3.1 mi`
+  is 3.1 mi). If the message gives no unit, leave distance_unit null.
+- time: the total time, written "mm:ss" or "h:mm:ss" ("27:40", "1:05:30").
+- pace: only if a pace is given, written "m:ss"; pace_unit is "km" or "mi" if stated,
+  otherwise null. If the message gives a total time, set time and leave pace null.
+- avg_heart_rate: a number if a heart rate (hr, bpm, heart rate) is given, else null.
 
 Lift shorthand: `155x5x3` is weight 155, reps 5, count 3 (three identical sets).
 `155x5` is one set. Weights default to lb; set unit to "kg" only when the message

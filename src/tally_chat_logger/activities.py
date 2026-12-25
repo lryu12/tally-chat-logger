@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 
 import psycopg
@@ -25,8 +26,9 @@ def insert_run(
     source: str,
     external_id: str,
     raw_message_id: int | None = None,
-    distance_m: float,
+    distance_m: float | Decimal,
     duration_s: int,
+    avg_heart_rate: int | None = None,
 ) -> InsertResult:
 
     if occurred_at.tzinfo is None or occurred_at.tzinfo.utcoffset(occurred_at) is None:
@@ -57,10 +59,10 @@ def insert_run(
         if activity_id_dict:
             conn.execute(
                 """
-                INSERT INTO runs (activity_id, distance_m, duration_s) VALUES
-                (%s, %s, %s)
+                INSERT INTO runs (activity_id, distance_m, duration_s, avg_heart_rate)
+                VALUES (%s, %s, %s, %s)
                 """,
-                (activity_id_dict["id"], distance_m, duration_s),
+                (activity_id_dict["id"], distance_m, duration_s, avg_heart_rate),
             )
             insert_result = InsertResult(
                 activity_id=activity_id_dict["id"], created=True
