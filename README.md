@@ -1,32 +1,131 @@
 # Tally
 
-A conversational logger for self-improvement: text the bot what you did
-("ran 5k, 27:40", "bench 3x5 @185"), and it turns that into structured data
-and weekly insights.
+A Telegram bot that turns plain-text lift and run messages into structured, queryable
+data. An LLM reads the message, you confirm what it understood, and only then is
+anything written to your history.
 
-**Status:** in development. Currently: project setup, local Postgres, and CI.
-Next: database schema and chat logging.
+```
+You:  bench 155x5x3
+Bot:  Saved
+Bot:  Log this?
+      bench_press — 155 lb × 5, 3 sets          [Confirm] [Cancel]
+You:  (taps Confirm)
+Bot:  Logged ✓
 
-## Planned features
-- Natural-language logging for lifts, runs, and LeetCode solves via Telegram
-- Strava ingestion
-- Weekly review and progress analytics
+You:  5k 5:43pace
+Bot:  Log this?
+      Run — 5 km in 28:35 (5:43/km)             [Confirm] [Cancel]
+```
+
+**Status:** lift and run logging work end to end (live on Render + Neon). Next: a
+weekly review dashboard. See [PROGRESS.md](PROGRESS.md).
+
+## What it does today
+- Understands lifting shorthand: `155x5x3` (weight × reps × sets), kg or lb,
+  abbreviations like `db`, `bb`, `rdl`, and names at the end of the message.
+- Asks instead of guessing: `bench` could be barbell or dumbbell, so it shows a
+  button for each. New exercises are offered with a suggested name and an Add button.
+- Logs runs from a distance plus a time or a pace (`ran 5k in 27:40`, `5k 5:43pace`,
+  `3.1 mi @ 9:15`), with an optional average heart rate. Pace is converted to a time
+  in code, distances default to km, and a bare `m:ss` that would be an impossible time
+  is read as a pace.
+- Never writes to your history until you tap Confirm. The LLM proposes; you decide.
+- Keeps every message you send, even ones it can't parse, so nothing is lost.
+
+## How it works
+```
+Telegram ──▶ POST /telegram/webhook ──▶ verify secret + allowlist
+                    │
+                    ├─ save the raw message (idempotent) ──▶ reply "Saved"
+                    └─ background task: Claude Haiku → validated JSON → store as a draft
+                                           │
+                       "Log this? [Confirm]" ◀┘
+                                           │ tap
+        one transaction: mark confirmed + insert activity + insert lift_sets
+```
+- **Raw first.** A message is stored before anything else happens, with a unique key
+  on chat id and message id, so Telegram's retries can't create duplicates.
+- **The model only reads.** Structured outputs return a fixed JSON shape, which is
+  validated again in code. Unit conversion and set counting are plain code.
+- **Names are checked.** Every exercise the model returns is compared against the
+  known list; anything it invents is treated as new, not trusted.
+- **Failures are honest.** If the API is down the message stays `pending` and the bot
+  says so; only unusable model output is marked `failed`.
+
+The reasoning behind each of these is in [DECISIONS.md](DECISIONS.md).
 
 ## Tech stack
-Python, FastAPI, Postgres, Docker Compose, GitHub Actions
+Python 3.13 · FastAPI · Postgres 17 · psycopg 3 · Alembic (hand-written SQL
+migrations) · pydantic · Anthropic API (Claude Haiku 5.5, structured outputs) ·
+Telegram Bot API · Docker · GitHub Actions · uv · ruff · pytest.
+Deployed on Render (app) and Neon (Postgres), both free tier.
 
 ## Getting started
-
 Prerequisites: [uv](https://docs.astral.sh/uv/) and Docker.
 
 ```bash
 uv sync
-cp .env.example .env     # then edit .env with your own values
-docker compose up -d     # starts Postgres
-uv run pytest
+cp .env.example .env                           # the database values work as-is for local dev
+docker compose up -d db                        # Postgres only
+uv run --env-file .env alembic upgrade head    # create the tables
+uv run --env-file .env pytest
 ```
 
+The tests run against a real Postgres, because the behavior they check (unique keys,
+`ON CONFLICT`, transactions) lives in the database. Anthropic and Telegram are faked,
+so the tests need no API keys and cost nothing.
+
+## Running the bot yourself
+Fill in the rest of `.env`:
+
+| Variable | What it is |
+|---|---|
+| `DATABASE_URL` | Postgres connection string |
+| `ANTHROPIC_API_KEY` | key for the parser |
+| `TELEGRAM_BOT_TOKEN` | from @BotFather |
+| `TELEGRAM_WEBHOOK_SECRET` | any long random string; Telegram sends it back on every request |
+| `TELEGRAM_ALLOWED_USER_IDS` | comma-separated Telegram user ids allowed to use the bot |
+
+```bash
+uv run --env-file .env uvicorn tally_chat_logger.app:app --reload
+scripts/set_webhook.sh https://<your-public-host>/telegram/webhook
+```
+
+Telegram needs a public HTTPS URL, so locally you'll need a tunnel. When a change adds
+a migration, run `alembic upgrade head` against the production database *before*
+deploying (see DECISIONS 008).
+
+## Project layout
+```
+src/tally_chat_logger/
+  app.py          webhook endpoint, secret + allowlist checks, button taps
+  llm.py          the Anthropic call; maps failures to ParseError / ParseUnavailable
+  parsing.py      the validated schema the model must return; set expansion and
+                  run conversion (units, pace to time, plausibility)
+  processing.py   background parse: load known exercises, call the model, store the draft
+  replies.py      what the bot says and which buttons it shows (pure functions)
+  confirm.py      Confirm / Cancel / Add / Pick: the database writes behind each button
+  telegram.py     outbound Telegram calls
+  db.py           connection helper
+  activities.py   insert_run: the idempotent run insert that Confirm writes through
+migrations/       Alembic revisions (plain SQL)
+tests/            unit and database tests
+scripts/          set_webhook.sh
+```
+
+## CI
+GitHub Actions runs on every pull request and on pushes to `main`: install from the
+lockfile, `ruff check`, apply every migration to a fresh Postgres 17 service
+container, then run the test suite.
+
+## Roadmap
+- Weekly review and progress dashboard
+- Strava ingestion (deferred: the API needs a Strava subscription)
+- LeetCode logging with spaced repetition
+- A labelled eval set to measure parser accuracy and compare models
+
 ## Design decisions
-See [DECISIONS.md](DECISIONS.md) for why I chose Postgres, a shared
-`activities` table with typed detail tables, Telegram, and LLM parsing
-with confirmation.
+[DECISIONS.md](DECISIONS.md) records the choices and what would make me revisit them:
+why Postgres with a shared `activities` table, how webhook retries stay safe, why
+storage is raw-first, how a confirm tap is made atomic, and how the parser handles
+ambiguous and new exercise names, and how run text becomes distance and duration.

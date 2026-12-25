@@ -1,7 +1,7 @@
 # Progress
 
 ## Current focus
-Phase 2: eval set (30-50 messages) and an accuracy number, including the ambiguity cases
+Phase 6: the weekly review dashboard (design conversation first). The eval set is paused on branch eval-set
 
 ## Phases
 ### Phase 0: Setup
@@ -35,8 +35,15 @@ Phase 2: eval set (30-50 messages) and an accuracy number, including the ambigui
 - [x] Lift tables migration (exercises + lift_sets; set_index counts per exercise)
 - [ ] Eval set (30-50 messages) and accuracy number
 
-### Phase 3: Backfill from notes
-### Phase 4: Strava ingestion
+### Phase 2b: Run logging by chat
+- [x] Parser reads runs: distance, time or pace, optional average heart rate (DECISIONS 018)
+- [x] Migration: nullable heart rate on runs
+- [x] Confirm writes a run (activities + runs) through insert_run; verified live
+- [x] A bare m:ss is read as a pace when it cannot be a time
+- [ ] Eval cases for runs (the eval harness is on branch eval-set, not yet merged)
+
+### Phase 3: Backfill from notes (skipped for now)
+### Phase 4: Strava ingestion (deferred: the API needs a Strava subscription)
 ### Phase 5: LeetCode and spaced repetition
 ### Phase 6: Analytics and weekly review
 ### Phase 7: Dashboard and synthetic demo
@@ -63,3 +70,5 @@ Phase 2: eval set (30-50 messages) and an accuracy number, including the ambigui
 - 2026-12-17: live on Render + Neon. First deploy needed a valid ANTHROPIC_API_KEY and the webhook re-registered with callback_query (scripts/set_webhook.sh)
 - 2026-12-18: ambiguity and new-exercise flow built (DECISIONS 015); not yet deployed
 - 2026-12-18: found that confirm/cancel/add/pick taps were never committed (tables empty); fixed by autocommit in get_conn, DECISIONS 016. Workouts confirmed before the fix were not saved and must be resent
+- 2026-12-26: Strava deferred (needs a subscription); backfill skipped; run logging by chat is next
+- 2026-12-26: run logging by chat shipped (PR #12) and verified live; README rewritten to match
