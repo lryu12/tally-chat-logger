@@ -14,7 +14,12 @@ from psycopg.types.json import Jsonb
 from tally_chat_logger import app as app_module
 from tally_chat_logger.app import app
 from tally_chat_logger.db import connect
-from tally_chat_logger.parsing import ParsedExercise, ParsedSet, ParsedWorkout
+from tally_chat_logger.parsing import (
+    ParsedExercise,
+    ParsedRun,
+    ParsedSet,
+    ParsedWorkout,
+)
 
 TG_ID = 987654322
 SECRET = "commit-test-secret"
@@ -142,3 +147,40 @@ def test_a_stored_message_is_still_there_after_the_request(committed_user):
         (f"{TG_ID}:9",),
     )
     assert stored["n"] == 1
+
+
+def test_a_confirmed_run_is_still_there_after_the_request(committed_user):
+    setup, user_id = committed_user
+    run = ParsedWorkout(
+        kind="run",
+        run=ParsedRun(distance=5, distance_unit="km", time="27:40", avg_heart_rate=152),
+    )
+    message_id = setup.execute(
+        """
+        INSERT INTO raw_messages
+            (user_id, channel, external_id, text, parse_status, parse_result)
+        VALUES (%s, 'telegram', %s, 'ran 5k in 27:40', 'parsed', %s)
+        RETURNING id
+        """,
+        (user_id, f"{TG_ID}:3", Jsonb(run.model_dump(mode="json"))),
+    ).fetchone()["id"]
+
+    assert post(tap(f"confirm:{message_id}")).status_code == 200
+
+    stored = from_outside(
+        """
+        SELECT r.distance_m, r.duration_s, r.avg_heart_rate
+        FROM runs r JOIN activities a ON a.id = r.activity_id
+        WHERE a.user_id = %s
+        """,
+        (user_id,),
+    )
+    assert (
+        int(stored["distance_m"]),
+        stored["duration_s"],
+        stored["avg_heart_rate"],
+    ) == (
+        5000,
+        1660,
+        152,
+    )

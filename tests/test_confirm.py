@@ -9,7 +9,12 @@ from tally_chat_logger.confirm import (
     confirm_workout,
     pick_exercise,
 )
-from tally_chat_logger.parsing import ParsedExercise, ParsedSet, ParsedWorkout
+from tally_chat_logger.parsing import (
+    ParsedExercise,
+    ParsedRun,
+    ParsedSet,
+    ParsedWorkout,
+)
 
 WORKOUT = ParsedWorkout(
     kind="lift",
@@ -401,3 +406,131 @@ def test_pick_refuses_other_peoples_rows_and_settled_ones(conn, user_id, other_u
 
     cancel_workout(conn, user_id, message_id)
     assert pick_exercise(conn, user_id, message_id, 0, 0) is None
+
+
+# --- runs ---
+
+
+def run_workout(**kwargs):
+    return ParsedWorkout(kind="run", run=ParsedRun(**kwargs))
+
+
+def runs_of(conn, user_id):
+    return conn.execute(
+        """
+        SELECT a.type, a.source, a.external_id, a.raw_message_id, a.occurred_at,
+               r.distance_m, r.duration_s, r.avg_heart_rate
+        FROM activities a JOIN runs r ON r.activity_id = a.id
+        WHERE a.user_id = %s
+        """,
+        (user_id,),
+    ).fetchall()
+
+
+def test_confirming_a_run_writes_the_activity_and_the_run(conn, user_id):
+    w = run_workout(distance=5, distance_unit="km", time="27:40", avg_heart_rate=152)
+    message_id = insert_parsed(conn, user_id, workout=w)
+
+    result = confirm_workout(conn, user_id, message_id)
+
+    assert result == w
+    assert status_of(conn, message_id) == "confirmed"
+    [run] = runs_of(conn, user_id)
+    assert (run["type"], run["source"], run["external_id"]) == (
+        "run",
+        "telegram",
+        "555:1",
+    )
+    assert run["raw_message_id"] == message_id
+    assert (run["distance_m"], run["duration_s"], run["avg_heart_rate"]) == (
+        Decimal("5000.00"),
+        1660,
+        152,
+    )
+
+
+def test_a_run_without_a_heart_rate_stores_null(conn, user_id):
+    message_id = insert_parsed(
+        conn, user_id, workout=run_workout(distance=10, time="52:10")
+    )
+
+    confirm_workout(conn, user_id, message_id)
+
+    [run] = runs_of(conn, user_id)
+    assert run["avg_heart_rate"] is None
+    assert run["distance_m"] == Decimal("10000.00")  # no unit, so the default: km
+
+
+def test_a_pace_and_miles_are_converted_before_storing(conn, user_id):
+    w = run_workout(distance="3.1", distance_unit="mi", pace="9:15")
+    message_id = insert_parsed(conn, user_id, workout=w)
+
+    confirm_workout(conn, user_id, message_id)
+
+    [run] = runs_of(conn, user_id)
+    assert (run["distance_m"], run["duration_s"]) == (Decimal("4988.97"), 1721)
+
+
+def test_a_run_is_dated_when_the_message_arrived(conn, user_id):
+    message_id = insert_parsed(
+        conn, user_id, workout=run_workout(distance=5, time="27:40")
+    )
+    received_at = conn.execute(
+        "SELECT received_at FROM raw_messages WHERE id = %s", (message_id,)
+    ).fetchone()["received_at"]
+
+    confirm_workout(conn, user_id, message_id)
+
+    assert runs_of(conn, user_id)[0]["occurred_at"] == received_at
+
+
+def test_confirming_a_run_twice_writes_one_run_and_no_lift_sets(conn, user_id):
+    message_id = insert_parsed(
+        conn, user_id, workout=run_workout(distance=5, time="27:40")
+    )
+    confirm_workout(conn, user_id, message_id)
+
+    assert confirm_workout(conn, user_id, message_id) is None
+
+    assert len(runs_of(conn, user_id)) == 1
+    assert sets(conn, user_id) == []
+
+
+def test_cancelling_a_run_writes_nothing(conn, user_id):
+    message_id = insert_parsed(
+        conn, user_id, workout=run_workout(distance=5, time="27:40")
+    )
+
+    assert cancel_workout(conn, user_id, message_id) is True
+
+    assert status_of(conn, message_id) == "rejected"
+    assert runs_of(conn, user_id) == []
+
+
+def test_a_stored_run_that_cannot_be_converted_rolls_back_and_stays_parsed(
+    conn, user_id
+):
+    # Distance 0.001 m rounds to 0.00, which the table forbids; nothing may be kept.
+    bad = ParsedWorkout(
+        kind="run", run=ParsedRun(distance="0.001", distance_unit="m", time="0:30")
+    )
+    message_id = insert_parsed(conn, user_id, workout=bad)
+
+    with pytest.raises(ValueError):
+        confirm_workout(conn, user_id, message_id)
+
+    assert status_of(conn, message_id) == "parsed"
+    assert runs_of(conn, user_id) == []
+
+
+def test_exercise_buttons_do_nothing_for_a_run(conn, user_id):
+    message_id = insert_parsed(
+        conn, user_id, workout=run_workout(distance=5, time="27:40")
+    )
+
+    with pytest.raises(ValueError):
+        add_exercises(conn, user_id, message_id)
+    with pytest.raises(ValueError):
+        pick_exercise(conn, user_id, message_id, 0, 0)
+
+    assert status_of(conn, message_id) == "parsed"

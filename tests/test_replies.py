@@ -2,7 +2,12 @@ from decimal import Decimal
 
 import pytest
 
-from tally_chat_logger.parsing import ParsedExercise, ParsedSet, ParsedWorkout
+from tally_chat_logger.parsing import (
+    ParsedExercise,
+    ParsedRun,
+    ParsedSet,
+    ParsedWorkout,
+)
 from tally_chat_logger.replies import (
     add_keyboard,
     confirm_keyboard,
@@ -157,7 +162,7 @@ def test_one_candidate_is_not_ambiguous():
 def test_other_workout_gets_no_buttons():
     text, keyboard = reply_for_parse(7, ParsedWorkout(kind="other"))
 
-    assert "doesn't look like a lift" in text
+    assert "only log lifts and runs" in text
     assert keyboard is None
 
 
@@ -166,3 +171,33 @@ def test_failed_parse_asks_to_reword():
 
     assert "reword" in text
     assert keyboard is None
+
+
+# --- runs ---
+
+
+def run_workout(**kwargs):
+    return ParsedWorkout(kind="run", run=ParsedRun(**kwargs))
+
+
+def test_a_run_summary_shows_distance_time_pace_and_heart_rate():
+    w = run_workout(distance=5, distance_unit="km", time="27:40", avg_heart_rate=152)
+
+    assert summarize(w) == "Run — 5 km in 27:40 (5:32/km), avg HR 152"
+
+
+def test_a_run_summary_leaves_out_a_missing_heart_rate():
+    w = run_workout(distance="3.1", distance_unit="mi", pace="9:15")
+
+    assert summarize(w) == "Run — 3.1 mi in 28:41 (9:15/mi)"
+
+
+def test_an_unstated_unit_is_shown_as_the_default_unit():
+    assert summarize(run_workout(distance=10, time="52:10")).startswith("Run — 10 km")
+
+
+def test_a_run_gets_confirm_buttons_straight_away():
+    text, keyboard = reply_for_parse(7, run_workout(distance=5, time="27:40"))
+
+    assert text.startswith("Log this?\nRun — 5 km")
+    assert keyboard == confirm_keyboard(7)

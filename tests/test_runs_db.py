@@ -149,3 +149,58 @@ def test_insert_run_rejects_unknown_source(conn, user_id):
     # The CHECK constraint on activities.source is the guard here, not Python.
     with pytest.raises(psycopg.errors.CheckViolation):
         make_run(conn, user_id, source="test")
+
+
+def test_insert_run_stores_the_heart_rate(conn, user_id):
+    result = insert_run(
+        conn,
+        user_id=user_id,
+        occurred_at=datetime(2026, 12, 1, 7, 0, tzinfo=UTC),
+        source="telegram",
+        external_id="hr:1",
+        distance_m=5000,
+        duration_s=1660,
+        avg_heart_rate=152,
+    )
+
+    row = conn.execute(
+        "SELECT avg_heart_rate FROM runs WHERE activity_id = %s", (result.activity_id,)
+    ).fetchone()
+    assert row["avg_heart_rate"] == 152
+
+
+def test_heart_rate_is_optional(conn, user_id):
+    result = insert_run(
+        conn,
+        user_id=user_id,
+        occurred_at=datetime(2026, 12, 1, 7, 0, tzinfo=UTC),
+        source="telegram",
+        external_id="hr:2",
+        distance_m=5000,
+        duration_s=1660,
+    )
+
+    row = conn.execute(
+        "SELECT avg_heart_rate FROM runs WHERE activity_id = %s", (result.activity_id,)
+    ).fetchone()
+    assert row["avg_heart_rate"] is None
+
+
+@pytest.mark.parametrize("bad", [0, 29, 251, 400])
+def test_an_impossible_heart_rate_is_rejected_and_nothing_is_kept(conn, user_id, bad):
+    with pytest.raises(psycopg.errors.CheckViolation):
+        insert_run(
+            conn,
+            user_id=user_id,
+            occurred_at=datetime(2026, 12, 1, 7, 0, tzinfo=UTC),
+            source="telegram",
+            external_id="hr:3",
+            distance_m=5000,
+            duration_s=1660,
+            avg_heart_rate=bad,
+        )
+
+    count = conn.execute(
+        "SELECT count(*) AS n FROM activities WHERE external_id = 'hr:3'"
+    ).fetchone()["n"]
+    assert count == 0
