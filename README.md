@@ -13,8 +13,8 @@ You:  (taps Confirm)
 Bot:  Logged ✓
 ```
 
-**Status:** lift logging works end to end (live on Render + Neon). Next: Strava
-ingestion, then a weekly review dashboard. See [PROGRESS.md](PROGRESS.md).
+**Status:** lift logging works end to end (live on Render + Neon). Next: logging
+runs by chat, then a weekly review dashboard. See [PROGRESS.md](PROGRESS.md).
 
 ## What it does today
 - Understands lifting shorthand: `155x5x3` (weight × reps × sets), kg or lb,
@@ -110,8 +110,9 @@ lockfile, `ruff check`, apply every migration to a fresh Postgres 17 service
 container, then run the test suite.
 
 ## Roadmap
-- Strava ingestion (runs without typing)
+- Run logging by chat: distance, pace or time, and optional heart rate
 - Weekly review and progress dashboard
+- Strava ingestion (deferred: the API needs a Strava subscription)
 - LeetCode logging with spaced repetition
 - A labelled eval set to measure parser accuracy and compare models
 
