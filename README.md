@@ -1,6 +1,6 @@
 # Tally
 
-A Telegram bot that turns plain-text workout messages into structured, queryable
+A Telegram bot that turns plain-text lift and run messages into structured, queryable
 data. An LLM reads the message, you confirm what it understood, and only then is
 anything written to your history.
 
@@ -11,17 +11,25 @@ Bot:  Log this?
       bench_press — 155 lb × 5, 3 sets          [Confirm] [Cancel]
 You:  (taps Confirm)
 Bot:  Logged ✓
+
+You:  5k 5:43pace
+Bot:  Log this?
+      Run — 5 km in 28:35 (5:43/km)             [Confirm] [Cancel]
 ```
 
-**Status:** lift logging works end to end (live on Render + Neon). Next: logging
-runs by chat, then a weekly review dashboard. See [PROGRESS.md](PROGRESS.md).
+**Status:** lift and run logging work end to end (live on Render + Neon). Next: a
+weekly review dashboard. See [PROGRESS.md](PROGRESS.md).
 
 ## What it does today
 - Understands lifting shorthand: `155x5x3` (weight × reps × sets), kg or lb,
   abbreviations like `db`, `bb`, `rdl`, and names at the end of the message.
 - Asks instead of guessing: `bench` could be barbell or dumbbell, so it shows a
   button for each. New exercises are offered with a suggested name and an Add button.
-- Never writes to your lift history until you tap Confirm. The LLM proposes; you decide.
+- Logs runs from a distance plus a time or a pace (`ran 5k in 27:40`, `5k 5:43pace`,
+  `3.1 mi @ 9:15`), with an optional average heart rate. Pace is converted to a time
+  in code, distances default to km, and a bare `m:ss` that would be an impossible time
+  is read as a pace.
+- Never writes to your history until you tap Confirm. The LLM proposes; you decide.
 - Keeps every message you send, even ones it can't parse, so nothing is lost.
 
 ## How it works
@@ -92,13 +100,14 @@ deploying (see DECISIONS 008).
 src/tally_chat_logger/
   app.py          webhook endpoint, secret + allowlist checks, button taps
   llm.py          the Anthropic call; maps failures to ParseError / ParseUnavailable
-  parsing.py      the validated schema the model must return, and set expansion
+  parsing.py      the validated schema the model must return; set expansion and
+                  run conversion (units, pace to time, plausibility)
   processing.py   background parse: load known exercises, call the model, store the draft
   replies.py      what the bot says and which buttons it shows (pure functions)
   confirm.py      Confirm / Cancel / Add / Pick: the database writes behind each button
   telegram.py     outbound Telegram calls
   db.py           connection helper
-  activities.py   insert_run: an idempotent run insert (the entry point Strava will use)
+  activities.py   insert_run: the idempotent run insert that Confirm writes through
 migrations/       Alembic revisions (plain SQL)
 tests/            unit and database tests
 scripts/          set_webhook.sh
@@ -110,7 +119,6 @@ lockfile, `ruff check`, apply every migration to a fresh Postgres 17 service
 container, then run the test suite.
 
 ## Roadmap
-- Run logging by chat: distance, pace or time, and optional heart rate
 - Weekly review and progress dashboard
 - Strava ingestion (deferred: the API needs a Strava subscription)
 - LeetCode logging with spaced repetition
@@ -120,4 +128,4 @@ container, then run the test suite.
 [DECISIONS.md](DECISIONS.md) records the choices and what would make me revisit them:
 why Postgres with a shared `activities` table, how webhook retries stay safe, why
 storage is raw-first, how a confirm tap is made atomic, and how the parser handles
-ambiguous and new exercise names.
+ambiguous and new exercise names, and how run text becomes distance and duration.
