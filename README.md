@@ -18,7 +18,7 @@ Bot:  Log this?
 ```
 
 **Status:** lift and run logging work end to end (live on Render + Neon). Next: a
-weekly review dashboard. See [PROGRESS.md](PROGRESS.md).
+dashboard. See [PROGRESS.md](PROGRESS.md).
 
 ## What it does today
 - Understands lifting shorthand: `155x5x3` (weight × reps × sets), kg or lb,
@@ -119,7 +119,10 @@ lockfile, `ruff check`, apply every migration to a fresh Postgres 17 service
 container, then run the test suite.
 
 ## Roadmap
-- Weekly review and progress dashboard
+- A dark, chart-driven dashboard: runs by distance, pace, and time with PRs and improvement;
+  lifts by exercise group
+- Chat commands on the same stats ("week summary", "run 5k pr")
+- Longer term: an AI secretary for your self-improvement data
 - Strava ingestion (deferred: the API needs a Strava subscription)
 - LeetCode logging with spaced repetition
 - A labelled eval set to measure parser accuracy and compare models

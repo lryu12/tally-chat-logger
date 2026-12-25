@@ -1,7 +1,7 @@
 # Progress
 
 ## Current focus
-Phase 6: the weekly review dashboard (design conversation first). The eval set is paused on branch eval-set
+Phase 6/7: design the dashboard and the stats layer behind it (DECISIONS 019). The eval set is paused on branch eval-set
 
 ## Phases
 ### Phase 0: Setup
@@ -45,8 +45,21 @@ Phase 6: the weekly review dashboard (design conversation first). The eval set i
 ### Phase 3: Backfill from notes (skipped for now)
 ### Phase 4: Strava ingestion (deferred: the API needs a Strava subscription)
 ### Phase 5: LeetCode and spaced repetition
-### Phase 6: Analytics and weekly review
-### Phase 7: Dashboard and synthetic demo
+### Phase 6: Stats layer (shared by the dashboard and, later, chat commands)
+- [ ] Decide definitions: run PR by distance bucket, improvement %, lift PR / estimated 1RM, what a "week" is
+- [ ] Exercise groups: a group on each exercise (migration), and the parser assigns one to new exercises
+- [ ] Stats module: runs (distance, pace, time, PRs, improvement) and lifts (by group and exercise)
+
+### Phase 7: Web dashboard (dark, clean, visual)
+- [ ] Design conversation: look (reference), hosting inside the FastAPI app, charting library, authentication
+- [ ] Runs: graphs by distance, pace, and time; PR and improvement cards
+- [ ] Lifts: by exercise group, with a graph and summary per exercise
+- [ ] Authentication (it exposes personal data on a public URL)
+
+### Later: chat commands and the AI secretary
+- [ ] Text commands on the same stats layer: "week summary", "run 5k pr"
+- [ ] Long term: an AI secretary for self-improvement data (an LLM choosing among the defined queries)
+
 ### Phase 8 (optional): Music x running
 ### Phase 9: Hardening and README polish
 ### Phase 10: Brand work (Notion adapter)
@@ -72,3 +85,4 @@ Phase 6: the weekly review dashboard (design conversation first). The eval set i
 - 2026-12-18: found that confirm/cancel/add/pick taps were never committed (tables empty); fixed by autocommit in get_conn, DECISIONS 016. Workouts confirmed before the fix were not saved and must be resent
 - 2026-12-26: Strava deferred (needs a subscription); backfill skipped; run logging by chat is next
 - 2026-12-26: run logging by chat shipped (PR #12) and verified live; README rewritten to match
+- 2026-12-26: direction set: dashboard first, chat commands later on one stats layer (DECISIONS 019)
