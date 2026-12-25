@@ -46,9 +46,9 @@ Phase 6/7: design the dashboard and the stats layer behind it (DECISIONS 019). T
 ### Phase 4: Strava ingestion (deferred: the API needs a Strava subscription)
 ### Phase 5: LeetCode and spaced repetition
 ### Phase 6: Stats layer (shared by the dashboard and, later, chat commands)
-- [ ] Decide definitions: run PR by distance bucket, improvement %, lift PR / estimated 1RM, what a "week" is
-- [ ] Per-exercise lift stats (no exercise-group column needed: DECISIONS 020)
-- [ ] Stats module: runs (distance, pace, time, PRs, improvement) and lifts (by group and exercise)
+- [x] Decide definitions: run PR by distance bucket, improvement %, lift PR / estimated 1RM, what a "week" is (DECISIONS 021)
+- [x] Stats module `stats.py`: runs (weeks, PRs, improvement) and per-exercise lifts (sessions, PRs, improvement, weekly volume), with tests
+- [ ] A user time-zone setting (`users.timezone` and a `/timezone` command); until then the default is America/Vancouver
 
 ### Phase 7: Web dashboard (dark, clean, visual)
 - [x] Design decisions: React + Vite + ECharts on a JSON API served by FastAPI, a login link from the bot, per-exercise lifts, a dark glass look (DECISIONS 020)
@@ -90,3 +90,4 @@ Phase 6/7: design the dashboard and the stats layer behind it (DECISIONS 019). T
 - 2026-12-26: run logging by chat shipped (PR #12) and verified live; README rewritten to match
 - 2026-12-26: direction set: dashboard first, chat commands later on one stats layer (DECISIONS 019)
 - 2026-12-26: dashboard stack and look decided (DECISIONS 020): React + ECharts on a JSON API, per-exercise lifts, dark glass UI
+- 2026-12-26: stats layer built and tested (DECISIONS 021); next is a static mock of the dashboard look
