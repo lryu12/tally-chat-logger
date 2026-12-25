@@ -291,3 +291,68 @@ def test_a_run_workout_needs_run_details_and_only_a_run_has_them():
                 )
             ],
         )
+
+
+# --- a bare m:ss: time or pace? ---
+
+
+def test_a_time_that_would_be_an_impossible_pace_is_read_as_a_pace():
+    # The model returned "5k 5:43" as a 5:43 5k (1:09/km). Nobody runs that.
+    v = values(distance=5, distance_unit="km", time="5:43")
+
+    assert v.duration_s == 343 * 5
+    assert format_clock(v.pace_seconds) == "5:43"
+
+
+def test_a_believable_time_stays_a_time():
+    assert values(distance=1, distance_unit="km", time="5:43").duration_s == 343
+    assert values(distance=5, distance_unit="km", time="27:40").duration_s == 1660
+
+
+def test_a_pace_that_would_be_too_slow_is_read_as_a_time():
+    # 25:00 per km is walking, but 25:00 for 5 km is an ordinary run.
+    v = values(distance=5, distance_unit="km", pace="25:00")
+
+    assert v.duration_s == 1500
+
+
+def test_the_swap_follows_the_distance_unit_in_miles():
+    # 9:00 as a 3 mi time is 1:52/km, so it is a pace per mile: 27:00 in total.
+    v = values(distance=3, distance_unit="mi", time="9:00")
+
+    assert v.duration_s == 27 * 60
+    assert v.display_unit == "mi"
+
+
+def test_an_unlabelled_value_with_no_believable_reading_is_rejected():
+    # 1:30 for 5 km is 0:18/km, and 1:30 per km is not a pace either; 3 hours per km
+    # is no pace, and 3 hours for 5 km is no run.
+    with pytest.raises(ValueError, match="real run"):
+        values(distance=5, distance_unit="km", time="1:30")
+    with pytest.raises(ValueError, match="real run"):
+        values(distance=5, distance_unit="km", pace="3:00:00")
+
+
+def test_a_stated_time_is_never_reinterpreted_when_a_pace_was_also_given():
+    with pytest.raises(ValueError, match="real run"):
+        values(distance=5, distance_unit="km", time="5:43", pace="5:43")
+
+
+@pytest.mark.parametrize(
+    ("distance", "time", "believable"),
+    [
+        (1, "2:30", True),  # exactly 2:30/km, the fastest accepted
+        (1, "2:29", False),
+        (1, "20:00", True),  # exactly 20:00/km, the slowest accepted
+        (1, "20:01", False),
+    ],
+)
+def test_the_pace_bounds_are_inclusive(distance, time, believable):
+    run = ParsedRun(distance=distance, distance_unit="km", time=time)
+
+    if believable:
+        assert to_run_values(run).duration_s == parse_clock(time)
+    else:
+        # Out of bounds as a time, and the same number as a pace is out of bounds too.
+        with pytest.raises(ValueError, match="real run"):
+            to_run_values(run)
