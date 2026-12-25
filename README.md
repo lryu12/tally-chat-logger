@@ -119,8 +119,8 @@ lockfile, `ruff check`, apply every migration to a fresh Postgres 17 service
 container, then run the test suite.
 
 ## Roadmap
-- A dark, chart-driven dashboard: runs by distance, pace, and time with PRs and improvement;
-  lifts by exercise group
+- A dark, chart-driven dashboard (React and ECharts on a JSON API): runs by distance, pace,
+  and time with PRs and improvement; a view per lift
 - Chat commands on the same stats ("week summary", "run 5k pr")
 - Longer term: an AI secretary for your self-improvement data
 - Strava ingestion (deferred: the API needs a Strava subscription)

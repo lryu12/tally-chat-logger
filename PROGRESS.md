@@ -47,13 +47,16 @@ Phase 6/7: design the dashboard and the stats layer behind it (DECISIONS 019). T
 ### Phase 5: LeetCode and spaced repetition
 ### Phase 6: Stats layer (shared by the dashboard and, later, chat commands)
 - [ ] Decide definitions: run PR by distance bucket, improvement %, lift PR / estimated 1RM, what a "week" is
-- [ ] Exercise groups: a group on each exercise (migration), and the parser assigns one to new exercises
+- [ ] Per-exercise lift stats (no exercise-group column needed: DECISIONS 020)
 - [ ] Stats module: runs (distance, pace, time, PRs, improvement) and lifts (by group and exercise)
 
 ### Phase 7: Web dashboard (dark, clean, visual)
-- [ ] Design conversation: look (reference), hosting inside the FastAPI app, charting library, authentication
+- [x] Design decisions: React + Vite + ECharts on a JSON API served by FastAPI, a login link from the bot, per-exercise lifts, a dark glass look (DECISIONS 020)
+- [ ] A static mock of the look, approved before real data is wired in
+- [ ] JSON API under /api on the stats module, behind the login
+- [ ] React app: nav, week strip, insight card, stat cards with sparklines, per-exercise views
 - [ ] Runs: graphs by distance, pace, and time; PR and improvement cards
-- [ ] Lifts: by exercise group, with a graph and summary per exercise
+- [ ] Lifts: a graph and summary per exercise
 - [ ] Authentication (it exposes personal data on a public URL)
 
 ### Later: chat commands and the AI secretary
@@ -86,3 +89,4 @@ Phase 6/7: design the dashboard and the stats layer behind it (DECISIONS 019). T
 - 2026-12-26: Strava deferred (needs a subscription); backfill skipped; run logging by chat is next
 - 2026-12-26: run logging by chat shipped (PR #12) and verified live; README rewritten to match
 - 2026-12-26: direction set: dashboard first, chat commands later on one stats layer (DECISIONS 019)
+- 2026-12-26: dashboard stack and look decided (DECISIONS 020): React + ECharts on a JSON API, per-exercise lifts, dark glass UI
