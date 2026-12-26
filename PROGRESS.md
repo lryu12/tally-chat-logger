@@ -49,13 +49,15 @@ Phase 7: the React app (Vite, TypeScript, ECharts) on the new API. The eval set 
 - [x] Decide definitions: run PR by distance bucket, improvement %, lift PR / estimated 1RM, what a "week" is (DECISIONS 021)
 - [x] Stats module `stats.py`: runs (weeks, PRs, improvement) and per-exercise lifts (sessions, PRs, improvement, weekly volume), with tests
 - [x] `users.timezone` defaults to America/Vancouver (the column already existed as UTC)
-- [ ] A `/timezone` command for when I travel; weekly goals as settings instead of constants
+- [ ] Time zone automatically from the browser (the dashboard sends its own IANA zone, so weeks follow me when I travel); weekly goals as settings instead of constants
 
 ### Phase 7: Web dashboard (dark, clean, visual)
 - [x] Design decisions: React + Vite + ECharts on a JSON API served by FastAPI, a login link from the bot, per-exercise lifts, a dark glass look (DECISIONS 020)
-- [ ] A static mock of the look, approved before real data is wired in
+- [x] Static mock built: `design/dashboard-mock.html` (open it in a browser; sample data only)
+- [x] Mock approved: dark ink-blue glass cards with a weekly goals ring (DECISIONS 020)
+- [ ] Build the look in the React app with Tailwind, on real data
 - [x] Login by `/dashboard` link (one-time, two-step, signed cookie) and a JSON API under /api over the stats module (DECISIONS 022)
-- [ ] Deploy it: apply the migration to Neon first, then set SESSION_SECRET and PUBLIC_BASE_URL on Render
+- [x] Deployed and verified live: the link, the login button, and /api/overview with real data
 - [ ] React app: nav, week strip, insight card, stat cards with sparklines, per-exercise views
 - [ ] Runs: graphs by distance, pace, and time; PR and improvement cards
 - [ ] Lifts: a graph and summary per exercise
@@ -93,4 +95,6 @@ Phase 7: the React app (Vite, TypeScript, ECharts) on the new API. The eval set 
 - 2026-12-26: direction set: dashboard first, chat commands later on one stats layer (DECISIONS 019)
 - 2026-12-26: dashboard stack and look decided (DECISIONS 020): React + ECharts on a JSON API, per-exercise lifts, dark glass UI
 - 2026-12-26: stats layer built and tested (DECISIONS 021); next is a static mock of the dashboard look
+- 2026-12-26: dark glass dashboard mock built and checked at desktop and phone widths; waiting on feedback
 - 2026-12-26: dashboard login and data API built and tested locally (DECISIONS 022); not yet deployed
+- 2026-12-27: login and API deployed and verified live; mock approved, with Tailwind chosen for the React app
