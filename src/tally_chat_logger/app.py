@@ -19,6 +19,7 @@ from tally_chat_logger.confirm import (
 )
 from tally_chat_logger.dashboard import router as dashboard_router
 from tally_chat_logger.deps import allowed_user_ids, get_conn, get_now
+from tally_chat_logger.frontend import router as frontend_router
 from tally_chat_logger.processing import parse_in_background
 from tally_chat_logger.replies import (
     ALREADY_HANDLED_TEXT,
@@ -257,3 +258,8 @@ def telegram_webhook(
         background_tasks.add_task(parse_in_background, stored["id"])
 
     return {"ok": True}
+
+
+# Last on purpose: its catch-all path matches anything, and routes match in the order
+# they were registered, so every real route above has to come first.
+app.include_router(frontend_router)

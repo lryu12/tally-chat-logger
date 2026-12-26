@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+/*
+ * The approved look (design/dashboard-mock.html, DECISIONS 020) as Tailwind tokens, so
+ * every component says `bg-surface` or `text-muted` and the palette lives in one place.
+ */
+@theme {
+  --font-sans: "Sora Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-bg: #0f1420;
+  --color-bg-deep: #0a0e17;
+  --color-surface: #161c2b;
+  --color-ink: #eaeef6;
+  --color-muted: #8a94a8;
+  --color-faint: #7b859b;
+  --color-line: rgb(255 255 255 / 0.09);
+
+  --color-blue: #7fa8e0;
+  --color-peach: #e9b79c;
+  --color-teal: #78bfb1;
+  --color-olive: #b1b96f;
+  --color-terra: #cf937a;
+
+  --radius-card: 28px;
+  --radius-shell: 40px;
+
+  --shadow-glass: 0 14px 44px rgb(0 0 0 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.07);
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: var(--font-sans);
+    font-weight: 300;
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(1100px 620px at 8% -8%, rgb(127 168 224 / 0.17), transparent 60%),
+      radial-gradient(900px 520px at 96% 4%, rgb(233 183 156 / 0.1), transparent 62%),
+      radial-gradient(900px 600px at 50% 112%, rgb(120 191 177 / 0.08), transparent 60%),
+      var(--color-bg);
+    background-attachment: fixed;
+  }
+}
+
+/* The translucent card used across the dashboard. */
+@utility glass {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.03));
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-glass);
+  backdrop-filter: blur(20px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
