@@ -2,24 +2,29 @@ import hmac
 import logging
 import os
 import re
-from collections.abc import Iterator
+from datetime import datetime
 from typing import Annotated, Any
 
 import psycopg
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from tally_chat_logger.api import router as api_router
+from tally_chat_logger.auth import create_login_token, session_secret
 from tally_chat_logger.confirm import (
     add_exercises,
     cancel_workout,
     confirm_workout,
     pick_exercise,
 )
-from tally_chat_logger.db import connect
+from tally_chat_logger.dashboard import router as dashboard_router
+from tally_chat_logger.deps import allowed_user_ids, get_conn, get_now
 from tally_chat_logger.processing import parse_in_background
 from tally_chat_logger.replies import (
     ALREADY_HANDLED_TEXT,
     CANCELLED_TEXT,
+    DASHBOARD_LINK_TEXT,
+    DASHBOARD_UNAVAILABLE_TEXT,
     SAVE_FAILED_TEXT,
     confirmed_text,
     reply_for_parse,
@@ -33,7 +38,11 @@ from tally_chat_logger.telegram import (
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI()
+# No public docs or schema: this API serves one person's training data, and the login
+# is the only way in.
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(dashboard_router)
+app.include_router(api_router)
 
 
 @app.exception_handler(psycopg.OperationalError)
@@ -43,22 +52,6 @@ def database_unavailable(
     """Any route or dependency that can't reach Postgres becomes a 503."""
     logger.error("database unavailable on %s", request.url.path, exc_info=exc)
     return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
-
-
-def get_conn() -> Iterator[psycopg.Connection]:
-    """Request-scoped connection: opened before the route, closed after it.
-
-    Autocommit, so every `with conn.transaction():` is the outermost block and
-    really commits. Without it, any statement run earlier (a lookup, say) opens a
-    transaction implicitly, the block becomes a savepoint, and close() rolls the
-    whole thing back: the bot said "Logged" and nothing was saved.
-    """
-    conn = connect()
-    conn.autocommit = True
-    try:
-        yield conn
-    finally:
-        conn.close()
 
 
 @app.get("/health")
@@ -77,12 +70,6 @@ def healthz() -> dict[str, str]:
     return {"status": "ok"}
 
 
-def _allowed_user_ids() -> set[int]:
-    """Parse TELEGRAM_ALLOWED_USER_IDS ("123,456") into a set of ints."""
-    raw = os.environ.get("TELEGRAM_ALLOWED_USER_IDS", "")
-    return {int(part) for part in raw.split(",") if part.strip()}
-
-
 CALLBACK_DATA = re.compile(
     r"(?P<action>confirm|cancel|add|pick):(?P<id>\d+)(?::(?P<exercise>\d+):(?P<candidate>\d+))?"
 )
@@ -96,7 +83,7 @@ def _handle_callback(
     is only a row id and indexes into it, never workout data or names."""
     sender_id = callback.get("from", {}).get("id")
     match = CALLBACK_DATA.fullmatch(callback.get("data") or "")
-    if sender_id not in _allowed_user_ids() or match is None:
+    if sender_id not in allowed_user_ids() or match is None:
         return {"ok": True}
     # Only a pick carries indexes; any other shape is not one of our buttons.
     if (match["action"] == "pick") != (match["exercise"] is not None):
@@ -157,11 +144,42 @@ def _handle_callback(
     return {"ok": True}
 
 
+def _command(text: str) -> str | None:
+    """The bot command a message starts with, lowercased and without the bot's name
+    ("/Dashboard@tallybot now" is "/dashboard"), or None for ordinary text."""
+    if not text.startswith("/"):
+        return None
+    return text.split()[0].split("@")[0].lower()
+
+
+def _send_dashboard_link(
+    conn: psycopg.Connection, user_id: int, chat_id: int, now: datetime
+) -> None:
+    """Reply with a one-time login link. Never logged: the URL holds the token. Like
+    the "Saved" reply, it runs on every delivery, so a retry after a failed send gets
+    a fresh link (older unused ones simply expire)."""
+    base = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
+    if not base or session_secret() is None:
+        logger.error(
+            "dashboard link asked for, but PUBLIC_BASE_URL or SESSION_SECRET is unset"
+        )
+        text = DASHBOARD_UNAVAILABLE_TEXT
+    else:
+        token = create_login_token(conn, user_id, now)
+        text = DASHBOARD_LINK_TEXT.format(url=f"{base}/auth/login?token={token}")
+    try:
+        send_message(chat_id, text, disable_link_preview=True)
+    except TelegramSendError as exc:
+        logger.error("dashboard reply to %s failed", chat_id, exc_info=exc)
+        raise HTTPException(status_code=502, detail="Reply failed")
+
+
 @app.post("/telegram/webhook")
 def telegram_webhook(
     update: dict[str, Any],
     background_tasks: BackgroundTasks,
     conn: Annotated[psycopg.Connection, Depends(get_conn)],
+    now: Annotated[datetime, Depends(get_now)],
     x_telegram_bot_api_secret_token: Annotated[str | None, Header()] = None,
 ) -> dict[str, bool]:
     # Fail closed: an unset secret or a missing/wrong header is the same 401.
@@ -187,11 +205,15 @@ def telegram_webhook(
 
     sender_id = message.get("from", {}).get("id")
     text = message.get("text")
-    if sender_id not in _allowed_user_ids() or not text:
+    if sender_id not in allowed_user_ids() or not text:
         return {"ok": True}
 
     chat_id = message["chat"]["id"]
     message_id = message["message_id"]
+    command = _command(text)
+    # /dashboard is a request to the bot, not a workout: store it for the record, but
+    # as 'ignored' so nothing tries to parse it.
+    status = "ignored" if command == "/dashboard" else "pending"
 
     with conn.transaction():
         # DO UPDATE (a no-op) so RETURNING yields the id on the conflict path too.
@@ -208,14 +230,18 @@ def telegram_webhook(
         # Same no-op DO UPDATE trick as above, so a redelivery also gets its row.
         stored = conn.execute(
             """
-            INSERT INTO raw_messages (user_id, channel, external_id, text)
-            VALUES (%s, 'telegram', %s, %s)
+            INSERT INTO raw_messages (user_id, channel, external_id, text, parse_status)
+            VALUES (%s, 'telegram', %s, %s, %s)
             ON CONFLICT (channel, external_id)
                 DO UPDATE SET external_id = EXCLUDED.external_id
             RETURNING id, parse_status
             """,
-            (user["id"], f"{chat_id}:{message_id}", text),
+            (user["id"], f"{chat_id}:{message_id}", text, status),
         ).fetchone()
+
+    if command == "/dashboard":
+        _send_dashboard_link(conn, user["id"], chat_id, now)
+        return {"ok": True}
 
     # After the commit, so we never say "Saved" for something that isn't. Runs on
     # every delivery, duplicates included, so a retry re-attempts a failed reply.
