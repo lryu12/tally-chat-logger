@@ -61,7 +61,8 @@ The reasoning behind each of these is in [DECISIONS.md](DECISIONS.md).
 ## Tech stack
 Python 3.13 · FastAPI · Postgres 17 · psycopg 3 · Alembic (hand-written SQL
 migrations) · pydantic · Anthropic API (Claude Haiku 5.5, structured outputs) ·
-Telegram Bot API · Docker · GitHub Actions · uv · ruff · pytest.
+Telegram Bot API · React 19 · TypeScript · Vite · Tailwind · TanStack Query · ECharts ·
+Docker · GitHub Actions · uv · ruff · pytest · Vitest.
 Deployed on Render (app) and Neon (Postgres), both free tier.
 
 ## Getting started
@@ -97,6 +98,17 @@ uv run --env-file .env uvicorn tally_chat_logger.app:app --reload
 scripts/set_webhook.sh https://<your-public-host>/telegram/webhook
 ```
 
+To work on the dashboard, run the API and the app side by side (Vite forwards `/api` and
+`/auth` to FastAPI, so the login cookie works like it does in production):
+
+```bash
+uv run --env-file .env uvicorn tally_chat_logger.app:app --reload   # API on :8000
+cd web && npm install && npm run dev                                # app on :5173
+```
+
+The app's API types are generated from the Python models. After changing a response model:
+`uv run python scripts/export_openapi.py && (cd web && npm run types)`.
+
 Telegram needs a public HTTPS URL, so locally you'll need a tunnel. When a change adds
 a migration, run `alembic upgrade head` against the production database *before*
 deploying (see DECISIONS 008).
@@ -110,6 +122,7 @@ src/tally_chat_logger/
   stats.py        PRs, improvement, weekly totals, per-exercise lift numbers
   auth.py         one-time login tokens and signed session cookies
   deps.py         shared dependencies (database connection, clock, allowlist)
+  frontend.py     serves the built dashboard (web/dist) from the same app
   llm.py          the Anthropic call; maps failures to ParseError / ParseUnavailable
   parsing.py      the validated schema the model must return; set expansion and
                   run conversion (units, pace to time, plausibility)
@@ -119,15 +132,17 @@ src/tally_chat_logger/
   telegram.py     outbound Telegram calls
   db.py           connection helper
   activities.py   insert_run: the idempotent run insert that Confirm writes through
+web/              the dashboard: React, TypeScript, Tailwind (src/api/schema.d.ts is generated)
 migrations/       Alembic revisions (plain SQL)
 tests/            unit and database tests
-scripts/          set_webhook.sh
+scripts/          set_webhook.sh, export_openapi.py
 ```
 
 ## CI
 GitHub Actions runs on every pull request and on pushes to `main`: install from the
 lockfile, `ruff check`, apply every migration to a fresh Postgres 17 service
-container, then run the test suite.
+container, run the Python tests, then for the dashboard: check the generated API types
+are current, type-check, run the front-end tests, and build.
 
 ## Roadmap
 - A dark, chart-driven dashboard (React and ECharts on a JSON API): runs by distance, pace,
