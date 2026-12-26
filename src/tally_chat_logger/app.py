@@ -9,6 +9,7 @@ import psycopg
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from tally_chat_logger.api import router as api_router
 from tally_chat_logger.auth import create_login_token, session_secret
 from tally_chat_logger.confirm import (
     add_exercises,
@@ -37,8 +38,11 @@ from tally_chat_logger.telegram import (
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI()
+# No public docs or schema: this API serves one person's training data, and the login
+# is the only way in.
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(dashboard_router)
+app.include_router(api_router)
 
 
 @app.exception_handler(psycopg.OperationalError)
