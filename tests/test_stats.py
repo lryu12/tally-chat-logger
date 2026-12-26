@@ -23,6 +23,8 @@ from tally_chat_logger.stats import (
     week_start,
     weekly_lift_volume,
     weekly_runs,
+    window_heart_rate,
+    window_pace,
 )
 
 VAN = ZoneInfo("America/Vancouver")  # UTC-8 in winter
@@ -505,3 +507,31 @@ def test_fetched_records_feed_straight_into_the_stats(conn, user_id):
     assert pace_improvement(runs, NOW).percent == pytest.approx(10)
     assert distance_prs(runs)[0].label == "5k"
     assert lift_pr(sets).heaviest.weight_lb == 155
+
+
+# --- windowed headline numbers ---
+
+
+def test_window_pace_is_distance_weighted_over_the_last_four_weeks():
+    runs = [
+        run(ago(40), 5, 20),  # before the window: ignored
+        run(ago(7), 1, 4),
+        run(ago(6), 9, 54),  # 58 min over 10 km
+    ]
+
+    assert window_pace(runs, NOW) == pytest.approx(58 * 60 / 10)
+    assert window_pace([run(ago(40), 5, 20)], NOW) is None
+    assert window_pace([], NOW) is None
+
+
+def test_window_heart_rate_averages_only_runs_that_have_one():
+    runs = [
+        run(ago(40), 5, 25, hr=190),  # outside the window
+        run(ago(10), 5, 25, hr=150),
+        run(ago(5), 5, 25),  # no heart rate
+        run(ago(2), 5, 25, hr=160),
+    ]
+
+    assert window_heart_rate(runs, NOW) == pytest.approx(155)
+    assert window_heart_rate([run(ago(2), 5, 25)], NOW) is None
+    assert window_heart_rate([], NOW) is None

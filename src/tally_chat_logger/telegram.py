@@ -33,13 +33,22 @@ def _call(method: str, payload: dict) -> None:
         ) from None
 
 
-def send_message(chat_id: int, text: str, reply_markup: dict | None = None) -> None:
+def send_message(
+    chat_id: int,
+    text: str,
+    reply_markup: dict | None = None,
+    disable_link_preview: bool = False,
+) -> None:
     """Send `text` to `chat_id`.
 
-    `reply_markup` is passed through as-is (e.g. an inline keyboard)."""
+    `reply_markup` is passed through as-is (e.g. an inline keyboard).
+    `disable_link_preview` stops Telegram fetching links in the text, which matters
+    for a one-time link that a preview fetch could otherwise use up."""
     payload: dict = {"chat_id": chat_id, "text": text}
     if reply_markup is not None:
         payload["reply_markup"] = reply_markup
+    if disable_link_preview:
+        payload["link_preview_options"] = {"is_disabled": True}
     _call("sendMessage", payload)
 
 

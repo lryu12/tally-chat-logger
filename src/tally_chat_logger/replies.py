@@ -127,3 +127,8 @@ UNAVAILABLE_TEXT = (
     "I can't read messages right now, so I couldn't log that. "
     "It's saved; send it again in a bit."
 )
+
+DASHBOARD_LINK_TEXT = (
+    "Your dashboard link. It works once and expires in 5 minutes:\n{url}"
+)
+DASHBOARD_UNAVAILABLE_TEXT = "The dashboard isn't set up yet, so I can't make a link."

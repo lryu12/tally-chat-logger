@@ -31,6 +31,10 @@ dashboard. See [PROGRESS.md](PROGRESS.md).
   is read as a pace.
 - Never writes to your history until you tap Confirm. The LLM proposes; you decide.
 - Keeps every message you send, even ones it can't parse, so nothing is lost.
+- Send `/dashboard` and the bot replies with a one-time login link (it works once and
+  expires in 5 minutes). Behind that login is a JSON API for the dashboard: an overview
+  of the week, run series with PRs and improvement, and a view per exercise. The page
+  itself is next.
 
 ## How it works
 ```
@@ -85,6 +89,8 @@ Fill in the rest of `.env`:
 | `TELEGRAM_BOT_TOKEN` | from @BotFather |
 | `TELEGRAM_WEBHOOK_SECRET` | any long random string; Telegram sends it back on every request |
 | `TELEGRAM_ALLOWED_USER_IDS` | comma-separated Telegram user ids allowed to use the bot |
+| `SESSION_SECRET` | signs the dashboard login cookie; at least 32 random characters, or dashboard login is off (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
+| `PUBLIC_BASE_URL` | where the app is reachable, such as `https://your-app.onrender.com`; the `/dashboard` link is built from it |
 
 ```bash
 uv run --env-file .env uvicorn tally_chat_logger.app:app --reload
@@ -99,6 +105,11 @@ deploying (see DECISIONS 008).
 ```
 src/tally_chat_logger/
   app.py          webhook endpoint, secret + allowlist checks, button taps
+  dashboard.py    login pages, the session check, /api/me
+  api.py          the dashboard's JSON endpoints, over stats.py
+  stats.py        PRs, improvement, weekly totals, per-exercise lift numbers
+  auth.py         one-time login tokens and signed session cookies
+  deps.py         shared dependencies (database connection, clock, allowlist)
   llm.py          the Anthropic call; maps failures to ParseError / ParseUnavailable
   parsing.py      the validated schema the model must return; set expansion and
                   run conversion (units, pace to time, plausibility)

@@ -167,6 +167,28 @@ def _pace(runs: list[RunRecord]) -> float | None:
     return sum(r.duration_s for r in runs) / (distance / 1000)
 
 
+def window_pace(
+    runs: list[RunRecord], now: datetime, weeks: int = WINDOW_WEEKS
+) -> float | None:
+    """Distance-weighted pace over the last `weeks` weeks, or None with no runs."""
+    _, mid, end = _windows(now, weeks)
+    return _pace([r for r in runs if mid < r.occurred_at <= end])
+
+
+def window_heart_rate(
+    runs: list[RunRecord], now: datetime, weeks: int = WINDOW_WEEKS
+) -> float | None:
+    """Mean of the average heart rates logged over the last `weeks` weeks. Runs with
+    no heart rate are left out; None if there are none at all."""
+    _, mid, end = _windows(now, weeks)
+    rates = [
+        r.avg_heart_rate
+        for r in runs
+        if mid < r.occurred_at <= end and r.avg_heart_rate is not None
+    ]
+    return sum(rates) / len(rates) if rates else None
+
+
 def pace_improvement(
     runs: list[RunRecord], now: datetime, weeks: int = WINDOW_WEEKS
 ) -> Improvement | None:

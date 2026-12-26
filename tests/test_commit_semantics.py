@@ -7,12 +7,15 @@ They commit real rows to the dev database under one throwaway user, which is
 deleted afterwards (the delete cascades to its messages, activities, and sets).
 """
 
+from datetime import UTC, datetime
+
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
 from tally_chat_logger import app as app_module
 from tally_chat_logger.app import app
+from tally_chat_logger.auth import create_login_token
 from tally_chat_logger.db import connect
 from tally_chat_logger.parsing import (
     ParsedExercise,
@@ -184,3 +187,67 @@ def test_a_confirmed_run_is_still_there_after_the_request(committed_user):
         1660,
         152,
     )
+
+
+# --- the dashboard login, end to end ---
+
+
+def test_a_spent_login_token_stays_spent_after_the_request(committed_user, monkeypatch):
+    setup, user_id = committed_user
+    monkeypatch.setenv("SESSION_SECRET", "s" * 40)
+    token = create_login_token(setup, user_id, datetime.now(UTC))
+
+    first = TestClient(app).post(f"/auth/login?token={token}", follow_redirects=False)
+
+    assert first.status_code == 303
+    used = from_outside(
+        "SELECT used_at FROM login_tokens WHERE user_id = %s", (user_id,)
+    )
+    assert used["used_at"] is not None  # committed, not rolled back with the request
+    second = TestClient(app).post(f"/auth/login?token={token}")
+    assert second.status_code == 400
+
+
+def test_the_whole_login_flow_works_through_the_real_stack(committed_user, monkeypatch):
+    _, user_id = committed_user
+    monkeypatch.setenv("SESSION_SECRET", "s" * 40)
+    monkeypatch.setenv(
+        "PUBLIC_BASE_URL", "http://testserver"
+    )  # plain http: cookie not Secure
+    links = []
+    monkeypatch.setattr(
+        app_module,
+        "send_message",
+        lambda chat_id, text, reply_markup=None, disable_link_preview=False: (
+            links.append(text)
+        ),
+    )
+    update = {
+        "update_id": 3,
+        "message": {
+            "message_id": 11,
+            "from": {"id": TG_ID},
+            "chat": {"id": TG_ID},
+            "text": "/dashboard",
+        },
+    }
+    client = TestClient(app)
+
+    sent_link = client.post(
+        "/telegram/webhook",
+        json=update,
+        headers={"X-Telegram-Bot-Api-Secret-Token": SECRET},
+    )
+    token = links[0].split("token=")[1].strip()
+    opened = client.get(f"/auth/login?token={token}")  # a preview fetch spends nothing
+    pressed = client.post(f"/auth/login?token={token}", follow_redirects=False)
+    me = client.get("/api/me")
+
+    assert sent_link.status_code == 200
+    assert opened.status_code == 200
+    assert pressed.status_code == 303
+    assert me.json() == {"id": user_id, "timezone": "America/Vancouver"}
+    stored = from_outside(
+        "SELECT parse_status FROM raw_messages WHERE external_id = %s", (f"{TG_ID}:11",)
+    )
+    assert stored["parse_status"] == "ignored"
