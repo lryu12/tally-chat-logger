@@ -2,7 +2,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from tally_chat_logger import app as app_module
+from tally_chat_logger import deps as deps_module
 from tally_chat_logger.app import app, get_conn
 
 
@@ -76,7 +76,7 @@ def test_health_returns_503_when_query_fails(client):
 
 def test_get_conn_closes_connection_after_request(client, monkeypatch):
     fake = FakeConn()
-    monkeypatch.setattr(app_module, "connect", lambda: fake)
+    monkeypatch.setattr(deps_module, "connect", lambda: fake)
 
     response = client.get("/health")
 
@@ -86,7 +86,7 @@ def test_get_conn_closes_connection_after_request(client, monkeypatch):
 
 def test_get_conn_closes_connection_even_when_route_fails(client, monkeypatch):
     fake = FakeConn(fail_on_execute=True)
-    monkeypatch.setattr(app_module, "connect", lambda: fake)
+    monkeypatch.setattr(deps_module, "connect", lambda: fake)
 
     response = client.get("/health")
 
