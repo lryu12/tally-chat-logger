@@ -13,7 +13,9 @@ export interface paths {
         };
         /**
          * Home
-         * @description A placeholder until the front end is served from here.
+         * @description The built dashboard when there is one. It is static, so this touches no database:
+         *     the app asks the API who is logged in and shows the login prompt itself. Without a
+         *     build (a plain checkout, tests) it is a one-line placeholder.
          */
         get: operations["home__get"];
         put?: never;
