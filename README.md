@@ -106,6 +106,15 @@ uv run --env-file .env uvicorn tally_chat_logger.app:app --reload   # API on :80
 cd web && npm install && npm run dev                                # app on :5173
 ```
 
+To see the dashboard change as you edit it, on made-up data (your real data is never touched):
+
+```bash
+uv run --env-file .env python scripts/dev_preview.py
+```
+
+It makes a separate `tally_demo` database, fills it with sample runs and lifts, starts both
+servers, and prints a one-time login link. Ctrl-C stops them.
+
 The app's API types are generated from the Python models. After changing a response model:
 `uv run python scripts/export_openapi.py && (cd web && npm run types)`.
 
