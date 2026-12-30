@@ -20,7 +20,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -52,7 +52,11 @@ def migrate(url: str) -> None:
     env = {**os.environ, "DATABASE_URL": url}
     done = subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
-        cwd=ROOT, env=env, capture_output=True, text=True,
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if done.returncode != 0:
         raise SystemExit(f"migrations failed:\n{done.stderr}")
@@ -62,7 +66,7 @@ def seed(url: str, force: bool) -> int:
     """Sample data: ~15 weeks of running with slowly improving pace, and two lifts
     that climb. Returns the demo user's id."""
     rng = random.Random(4)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     with psycopg.connect(url, autocommit=True) as conn:
         row = conn.execute(
             "SELECT id FROM users WHERE telegram_id = %s", (DEMO_TELEGRAM_ID,)
@@ -85,7 +89,11 @@ def seed(url: str, force: bool) -> int:
         n = 0
         for weeks_ago in range(14, -1, -1):
             for weekday, km in [(0, 5), (2, 8), (4, 10 if weeks_ago % 3 else 21.1)]:
-                when = now - timedelta(weeks=weeks_ago) - timedelta(days=now.weekday() - weekday)
+                when = (
+                    now
+                    - timedelta(weeks=weeks_ago)
+                    - timedelta(days=now.weekday() - weekday)
+                )
                 if when > now:
                     continue
                 n += 1
@@ -103,7 +111,9 @@ def seed(url: str, force: bool) -> int:
             ).fetchone()[0]
             for weeks_ago in range(14, -1, -1):
                 n += 1
-                a = activity("lift", now - timedelta(weeks=weeks_ago, days=1), f"demo-lift-{n}")
+                a = activity(
+                    "lift", now - timedelta(weeks=weeks_ago, days=1), f"demo-lift-{n}"
+                )
                 for i in range(1, 4):
                     conn.execute(
                         """INSERT INTO lift_sets (activity_id, exercise_id, set_index, weight_lb, reps)
@@ -113,7 +123,9 @@ def seed(url: str, force: bool) -> int:
         return uid
 
 
-def wait_for(url: str, name: str, proc: subprocess.Popen, log: Path, seconds: float = 30) -> None:
+def wait_for(
+    url: str, name: str, proc: subprocess.Popen, log: Path, seconds: float = 30
+) -> None:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if proc.poll() is not None:
@@ -138,7 +150,9 @@ def main() -> None:
 
     base = os.environ.get("DATABASE_URL")
     if not base:
-        raise SystemExit("DATABASE_URL is not set; run with: uv run --env-file .env python scripts/dev_preview.py")
+        raise SystemExit(
+            "DATABASE_URL is not set; run with: uv run --env-file .env python scripts/dev_preview.py"
+        )
     url = with_database(base, DEMO_DB)
     if urlsplit(base).path == urlsplit(url).path:
         raise SystemExit("refusing to use your real database as the demo one")
@@ -159,12 +173,25 @@ def main() -> None:
     logs = Path(tempfile.mkdtemp(prefix="tally-preview-"))
     api_log, web_log = logs / "api.log", logs / "web.log"
     api = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "tally_chat_logger.app:app", "--port", str(args.api_port)],
-        cwd=ROOT, env=env, stdout=api_log.open("w"), stderr=subprocess.STDOUT,
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "tally_chat_logger.app:app",
+            "--port",
+            str(args.api_port),
+        ],
+        cwd=ROOT,
+        env=env,
+        stdout=api_log.open("w"),
+        stderr=subprocess.STDOUT,
     )
     vite = subprocess.Popen(
         ["npm", "run", "dev", "--", "--port", str(args.web_port), "--strictPort"],
-        cwd=ROOT / "web", env=env, stdout=web_log.open("w"), stderr=subprocess.STDOUT,
+        cwd=ROOT / "web",
+        env=env,
+        stdout=web_log.open("w"),
+        stderr=subprocess.STDOUT,
     )
     try:
         wait_for(f"http://localhost:{args.api_port}/docs", "the API", api, api_log)
@@ -172,9 +199,15 @@ def main() -> None:
         from tally_chat_logger.auth import create_login_token
 
         with psycopg.connect(url, autocommit=True) as conn:
-            token = create_login_token(conn, uid, datetime.now(timezone.utc))
-        print(f"\nSample data, not yours. Open once and tap the button (valid 5 minutes):\n\n  {web}/auth/login?token={token}\n", flush=True)
-        print(f"Then use {web}/ . Edits hot-reload. Ctrl-C to stop. Server logs: {logs}", flush=True)
+            token = create_login_token(conn, uid, datetime.now(UTC))
+        print(
+            f"\nSample data, not yours. Open once and tap the button (valid 5 minutes):\n\n  {web}/auth/login?token={token}\n",
+            flush=True,
+        )
+        print(
+            f"Then use {web}/ . Edits hot-reload. Ctrl-C to stop. Server logs: {logs}",
+            flush=True,
+        )
         api.wait()
     except KeyboardInterrupt:
         pass
