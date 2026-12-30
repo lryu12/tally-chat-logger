@@ -1,0 +1,981 @@
+{
+  "components": {
+    "schemas": {
+      "DayOut": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "lift": {
+            "title": "Lift",
+            "type": "boolean"
+          },
+          "run": {
+            "title": "Run",
+            "type": "boolean"
+          },
+          "weekday": {
+            "title": "Weekday",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "weekday",
+          "run",
+          "lift"
+        ],
+        "title": "DayOut",
+        "type": "object"
+      },
+      "DistancePROut": {
+        "properties": {
+          "distance": {
+            "title": "Distance",
+            "type": "string"
+          },
+          "distance_m": {
+            "title": "Distance M",
+            "type": "number"
+          },
+          "duration_s": {
+            "title": "Duration S",
+            "type": "integer"
+          },
+          "equivalent_time_s": {
+            "title": "Equivalent Time S",
+            "type": "number"
+          },
+          "pace_s_per_km": {
+            "title": "Pace S Per Km",
+            "type": "number"
+          },
+          "run_date": {
+            "format": "date",
+            "title": "Run Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "distance",
+          "run_date",
+          "distance_m",
+          "duration_s",
+          "pace_s_per_km",
+          "equivalent_time_s"
+        ],
+        "title": "DistancePROut",
+        "type": "object"
+      },
+      "GoalOut": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "number"
+          },
+          "goal": {
+            "title": "Goal",
+            "type": "number"
+          }
+        },
+        "required": [
+          "done",
+          "goal"
+        ],
+        "title": "GoalOut",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ImprovementOut": {
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "number"
+          },
+          "percent": {
+            "title": "Percent",
+            "type": "number"
+          },
+          "previous": {
+            "title": "Previous",
+            "type": "number"
+          }
+        },
+        "required": [
+          "current",
+          "previous",
+          "percent"
+        ],
+        "title": "ImprovementOut",
+        "type": "object"
+      },
+      "LiftOut": {
+        "properties": {
+          "exercise": {
+            "title": "Exercise",
+            "type": "string"
+          },
+          "improvement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImprovementOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pr": {
+            "$ref": "#/components/schemas/LiftPROut"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/LiftSessionOut"
+            },
+            "title": "Sessions",
+            "type": "array"
+          },
+          "weekly": {
+            "items": {
+              "$ref": "#/components/schemas/WeekVolumeOut"
+            },
+            "title": "Weekly",
+            "type": "array"
+          }
+        },
+        "required": [
+          "exercise",
+          "sessions",
+          "weekly",
+          "pr",
+          "improvement"
+        ],
+        "title": "LiftOut",
+        "type": "object"
+      },
+      "LiftPROut": {
+        "properties": {
+          "best_e1rm_lb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best E1Rm Lb"
+          },
+          "best_e1rm_set": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "heaviest": {
+            "$ref": "#/components/schemas/SetOut"
+          }
+        },
+        "required": [
+          "best_e1rm_lb",
+          "best_e1rm_set",
+          "heaviest"
+        ],
+        "title": "LiftPROut",
+        "type": "object"
+      },
+      "LiftSessionOut": {
+        "properties": {
+          "best_e1rm_lb": {
+            "title": "Best E1Rm Lb",
+            "type": "number"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "sets": {
+            "title": "Sets",
+            "type": "integer"
+          },
+          "top_weight_lb": {
+            "title": "Top Weight Lb",
+            "type": "number"
+          },
+          "total_reps": {
+            "title": "Total Reps",
+            "type": "integer"
+          },
+          "volume_lb": {
+            "title": "Volume Lb",
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "sets",
+          "total_reps",
+          "top_weight_lb",
+          "best_e1rm_lb",
+          "volume_lb"
+        ],
+        "title": "LiftSessionOut",
+        "type": "object"
+      },
+      "LiftSummaryOut": {
+        "properties": {
+          "best_e1rm_lb": {
+            "title": "Best E1Rm Lb",
+            "type": "number"
+          },
+          "exercise": {
+            "title": "Exercise",
+            "type": "string"
+          },
+          "improvement_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Improvement Percent"
+          },
+          "last_session": {
+            "format": "date",
+            "title": "Last Session",
+            "type": "string"
+          },
+          "latest_e1rm_lb": {
+            "title": "Latest E1Rm Lb",
+            "type": "number"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "exercise",
+          "sessions",
+          "last_session",
+          "latest_e1rm_lb",
+          "best_e1rm_lb",
+          "improvement_percent"
+        ],
+        "title": "LiftSummaryOut",
+        "type": "object"
+      },
+      "MeOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "timezone"
+        ],
+        "title": "MeOut",
+        "type": "object"
+      },
+      "OverviewOut": {
+        "properties": {
+          "avg_heart_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Heart Rate"
+          },
+          "avg_pace_s_per_km": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Pace S Per Km"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/DayOut"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "goals": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GoalOut"
+            },
+            "title": "Goals",
+            "type": "object"
+          },
+          "pace_improvement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImprovementOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pr_5k": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DistancePROut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "week_start": {
+            "format": "date",
+            "title": "Week Start",
+            "type": "string"
+          },
+          "weekly_distance_m": {
+            "title": "Weekly Distance M",
+            "type": "number"
+          },
+          "weekly_lift_volume_lb": {
+            "title": "Weekly Lift Volume Lb",
+            "type": "number"
+          },
+          "weekly_lift_workouts": {
+            "title": "Weekly Lift Workouts",
+            "type": "integer"
+          },
+          "weekly_runs": {
+            "title": "Weekly Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "today",
+          "week_start",
+          "days",
+          "goals",
+          "weekly_runs",
+          "weekly_distance_m",
+          "weekly_lift_workouts",
+          "weekly_lift_volume_lb",
+          "avg_pace_s_per_km",
+          "avg_heart_rate",
+          "pace_improvement",
+          "pr_5k"
+        ],
+        "title": "OverviewOut",
+        "type": "object"
+      },
+      "RunsOut": {
+        "properties": {
+          "distance_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImprovementOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pace_improvement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImprovementOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prs": {
+            "items": {
+              "$ref": "#/components/schemas/DistancePROut"
+            },
+            "title": "Prs",
+            "type": "array"
+          },
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/WeekRunsOut"
+            },
+            "title": "Weeks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "weeks",
+          "prs",
+          "pace_improvement",
+          "distance_change"
+        ],
+        "title": "RunsOut",
+        "type": "object"
+      },
+      "SetOut": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "reps": {
+            "title": "Reps",
+            "type": "integer"
+          },
+          "weight_lb": {
+            "title": "Weight Lb",
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "weight_lb",
+          "reps"
+        ],
+        "title": "SetOut",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "WeekRunsOut": {
+        "properties": {
+          "avg_heart_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Heart Rate"
+          },
+          "distance_m": {
+            "title": "Distance M",
+            "type": "number"
+          },
+          "duration_s": {
+            "title": "Duration S",
+            "type": "integer"
+          },
+          "longest_m": {
+            "title": "Longest M",
+            "type": "number"
+          },
+          "pace_s_per_km": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pace S Per Km"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "week_start": {
+            "format": "date",
+            "title": "Week Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "week_start",
+          "runs",
+          "distance_m",
+          "duration_s",
+          "longest_m",
+          "pace_s_per_km",
+          "avg_heart_rate"
+        ],
+        "title": "WeekRunsOut",
+        "type": "object"
+      },
+      "WeekVolumeOut": {
+        "properties": {
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "volume_lb": {
+            "title": "Volume Lb",
+            "type": "number"
+          },
+          "week_start": {
+            "format": "date",
+            "title": "Week Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "week_start",
+          "sessions",
+          "volume_lb"
+        ],
+        "title": "WeekVolumeOut",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "FastAPI",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/": {
+      "get": {
+        "description": "The built dashboard when there is one. It is static, so this touches no database:\nthe app asks the API who is logged in and shows the login prompt itself. Without a\nbuild (a plain checkout, tests) it is a one-line placeholder.",
+        "operationId": "home__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Home"
+      }
+    },
+    "/api/lifts": {
+      "get": {
+        "operationId": "lifts_api_lifts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LiftSummaryOut"
+                  },
+                  "title": "Response Lifts Api Lifts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Lifts"
+      }
+    },
+    "/api/lifts/{exercise}": {
+      "get": {
+        "operationId": "lift_api_lifts__exercise__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exercise",
+            "required": true,
+            "schema": {
+              "title": "Exercise",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many weeks back to return",
+            "in": "query",
+            "name": "weeks",
+            "required": false,
+            "schema": {
+              "default": 26,
+              "description": "How many weeks back to return",
+              "maximum": 104,
+              "minimum": 1,
+              "title": "Weeks",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lift"
+      }
+    },
+    "/api/me": {
+      "get": {
+        "operationId": "me_api_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Me"
+      }
+    },
+    "/api/overview": {
+      "get": {
+        "operationId": "overview_api_overview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Overview"
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "operationId": "runs_api_runs_get",
+        "parameters": [
+          {
+            "description": "How many weeks back to return",
+            "in": "query",
+            "name": "weeks",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "description": "How many weeks back to return",
+              "maximum": 104,
+              "minimum": 1,
+              "title": "Weeks",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runs"
+      }
+    },
+    "/auth/login": {
+      "get": {
+        "description": "Show the button. Changes nothing, so a link preview or a scanner opening this\nURL cannot use the token up.",
+        "operationId": "login_page_auth_login_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login Page"
+      },
+      "post": {
+        "operationId": "login_auth_login_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login"
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "operationId": "logout_auth_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout"
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Health Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/healthz": {
+      "get": {
+        "description": "Liveness: the process is up. Deliberately no database access, so platform\nhealth checks polling this route don't keep the database awake.",
+        "operationId": "healthz_healthz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Healthz Healthz Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Healthz"
+      }
+    },
+    "/telegram/webhook": {
+      "post": {
+        "operationId": "telegram_webhook_telegram_webhook_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-telegram-bot-api-secret-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Telegram-Bot-Api-Secret-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Update",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Telegram Webhook Telegram Webhook Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Telegram Webhook"
+      }
+    }
+  }
+}

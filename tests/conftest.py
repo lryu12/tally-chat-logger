@@ -24,3 +24,11 @@ def user_id(conn):
 
     row = cur.fetchone()
     return row["id"]
+
+
+@pytest.fixture(autouse=True)
+def no_front_end_build(monkeypatch, tmp_path):
+    """Start every test as if the front end had not been built, so results never
+    depend on whether `npm run build` was run on this machine. The front-end tests
+    point WEB_DIST at a fake build of their own."""
+    monkeypatch.setenv("WEB_DIST", str(tmp_path / "no-build"))

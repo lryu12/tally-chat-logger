@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from pydantic import BaseModel
 
 from tally_chat_logger.auth import (
     SESSION_COOKIE,
@@ -28,6 +29,7 @@ from tally_chat_logger.auth import (
     sign_session,
 )
 from tally_chat_logger.deps import allowed_user_ids, get_conn, get_now
+from tally_chat_logger.frontend import index_response
 from tally_chat_logger.stats import HOME_TIMEZONE
 
 logger = logging.getLogger(__name__)
@@ -170,25 +172,25 @@ def current_user(
     return user
 
 
-def maybe_user(
-    request: Request, conn: Annotated[psycopg.Connection, Depends(get_conn)]
-) -> CurrentUser | None:
-    return _resolve_user(request, conn)
-
-
 # --- pages and API ---
 
 
 @router.get("/")
-def home(user: Annotated[CurrentUser | None, Depends(maybe_user)]) -> HTMLResponse:
-    """A placeholder until the front end is served from here."""
-    if user is None:
-        return _page("Tally", "<p>Send /dashboard to the bot for a login link.</p>")
-    return _page(
-        "You're in", "<p>The dashboard is on its way. Your data API is live.</p>"
-    )
+def home() -> Response:
+    """The built dashboard when there is one. It is static, so this touches no database:
+    the app asks the API who is logged in and shows the login prompt itself. Without a
+    build (a plain checkout, tests) it is a one-line placeholder."""
+    built = index_response()
+    if built is not None:
+        return built
+    return _page("Tally", "<p>Send /dashboard to the bot for a login link.</p>")
 
 
-@router.get("/api/me")
-def me(user: Annotated[CurrentUser, Depends(current_user)]) -> dict[str, object]:
-    return {"id": user.id, "timezone": user.timezone.key}
+class MeOut(BaseModel):
+    id: int
+    timezone: str
+
+
+@router.get("/api/me", response_model=MeOut)
+def me(user: Annotated[CurrentUser, Depends(current_user)]) -> MeOut:
+    return MeOut(id=user.id, timezone=user.timezone.key)

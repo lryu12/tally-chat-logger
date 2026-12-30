@@ -1,4 +1,3 @@
-import html
 import logging
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -427,12 +426,20 @@ def test_logging_out_clears_the_cookie(client, conn):
     assert client.get("/api/me").status_code == 401
 
 
-def test_the_home_page_tells_a_visitor_how_to_get_in(client, conn):
+def test_the_home_page_tells_a_visitor_how_to_get_in(client):
     assert "Send /dashboard" in client.get("/").text
 
-    log_in(client, conn)
 
-    assert "You're in" in html.unescape(client.get("/").text)
+def test_the_home_page_never_touches_the_database(client):
+    # The page is static. If / opened a connection it would fail, and slow, whenever
+    # the database is down or still waking up.
+    def no_database():
+        raise AssertionError("the home page must not connect to the database")
+        yield  # pragma: no cover
+
+    app.dependency_overrides[get_conn] = no_database
+
+    assert client.get("/").status_code == 200
 
 
 def test_a_logged_in_session_lasts_thirty_days_not_longer():
