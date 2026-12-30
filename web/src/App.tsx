@@ -2,6 +2,7 @@ import { useMe } from "./api/hooks";
 import { AuthError } from "./api/client";
 import { Dashboard } from "./components/Dashboard";
 import { ErrorState } from "./components/ErrorState";
+import { LiftsPage } from "./components/LiftsPage";
 import { RunsPage } from "./components/RunsPage";
 import { Shell } from "./components/Shell";
 import { SignedOut } from "./components/SignedOut";
@@ -28,7 +29,7 @@ export function App() {
   }
   return (
     <Shell route={route}>
-      {route === "runs" ? <RunsPage /> : <Dashboard me={me.data} />}
+      {route === "runs" ? <RunsPage /> : route === "lifts" ? <LiftsPage /> : <Dashboard me={me.data} />}
     </Shell>
   );
 }

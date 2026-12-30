@@ -5,7 +5,7 @@ import type { Route } from "../lib/route";
 const NAV: readonly { name: string; route?: Route }[] = [
   { name: "Dashboard", route: "dashboard" },
   { name: "Runs", route: "runs" },
-  { name: "Lifts" },
+  { name: "Lifts", route: "lifts" },
   { name: "History" },
 ];
 

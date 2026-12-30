@@ -184,3 +184,82 @@ export function weeklyOption(c: WeeklyChartInput): EChartsCoreOption {
     ],
   };
 }
+
+export interface LiftChartInput {
+  labels: string[];
+  e1rm: (number | null)[];
+  volume: number[];
+  color: string;
+}
+
+/** Estimated 1RM as a line over weekly volume as quiet bars, each on its own axis. */
+export function liftOption(c: LiftChartInput): EChartsCoreOption {
+  const font = { color: AXIS.text, fontFamily: "Sora Variable", fontSize: 11 };
+  const last = c.e1rm.length - 1 - [...c.e1rm].reverse().findIndex((v) => v != null);
+  return {
+    animationDuration: 700,
+    grid: { left: 46, right: 52, top: 14, bottom: 28 },
+    tooltip: {
+      trigger: "axis",
+      backgroundColor: "rgba(18,24,38,0.94)",
+      borderColor: "rgba(255,255,255,0.12)",
+      borderWidth: 1,
+      padding: [10, 14],
+      textStyle: { color: "#eaeef6", fontFamily: "Sora Variable", fontWeight: 300, fontSize: 12 },
+      axisPointer: { type: "line", lineStyle: { color: "rgba(255,255,255,0.2)" } },
+      formatter: (p: { axisValue: string; marker: string; seriesName: string; value: number | null }[]) =>
+        `<div style="color:#8a94a8;margin-bottom:4px">Week of ${p[0]?.axisValue}</div>` +
+        p
+          .filter((s) => s.value != null)
+          .map((s) => `<div>${s.marker} ${s.seriesName}: <b style="font-weight:500">${Math.round(s.value ?? 0).toLocaleString()} lb</b></div>`)
+          .join(""),
+    },
+    xAxis: {
+      type: "category",
+      data: c.labels,
+      axisLine: { lineStyle: { color: AXIS.line } },
+      axisTick: { show: false },
+      axisLabel: { ...font, hideOverlap: true, showMaxLabel: true },
+    },
+    yAxis: [
+      { type: "value", scale: true, splitLine: { lineStyle: { color: AXIS.line } }, axisLabel: font },
+      {
+        type: "value",
+        splitLine: { show: false },
+        axisLabel: { ...font, formatter: (v: number) => `${v / 1000}k` },
+      },
+    ],
+    series: [
+      {
+        name: "Volume",
+        type: "bar",
+        yAxisIndex: 1,
+        data: c.volume,
+        barWidth: "46%",
+        itemStyle: { borderRadius: [6, 6, 0, 0], color: "rgba(255,255,255,0.13)" },
+        z: 1,
+      },
+      {
+        name: "Est. 1RM",
+        type: "line",
+        data: c.e1rm,
+        connectNulls: true,
+        smooth: 0.35,
+        showSymbol: c.e1rm.filter((v) => v != null).length < 3,
+        lineStyle: { width: 3, color: c.color },
+        itemStyle: { color: c.color },
+        z: 3,
+        markPoint:
+          last < 0
+            ? undefined
+            : {
+                symbol: "circle",
+                symbolSize: 11,
+                itemStyle: { color: "#121826", borderColor: c.color, borderWidth: 2 },
+                data: [{ coord: [last, c.e1rm[last]] }],
+                label: { show: false },
+              },
+      },
+    ],
+  };
+}

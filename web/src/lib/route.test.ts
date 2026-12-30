@@ -7,6 +7,7 @@ describe("parseRoute", () => {
     ["#/", "dashboard"],
     ["#/runs", "runs"],
     ["#runs", "runs"],
+    ["#/lifts", "lifts"],
     ["#/nope", "dashboard"],
   ])("%s -> %s", (hash, route) => expect(parseRoute(hash)).toBe(route));
 });
