@@ -16,9 +16,8 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
     <div className="mx-auto max-w-[1480px] px-4 py-5 sm:px-7">
       <div className="rounded-shell border border-line bg-white/[0.03] p-5 shadow-[0_30px_80px_rgb(0_0_0/0.35)] sm:p-8">
         <header className="flex flex-wrap items-center justify-between gap-4">
-          <div className="text-2xl font-normal tracking-tight">
-            tally<span className="font-extralight text-muted">.ai</span>
-          </div>
+          {/* Same width as the avatar, so the nav stays centred without a logo. */}
+          <div aria-hidden="true" className="hidden lg:block lg:w-11" />
           <nav
             aria-label="Main"
             className="order-last flex w-full justify-center gap-1 overflow-x-auto rounded-full border border-line bg-white/[0.04] p-1.5 sm:gap-2 lg:order-none lg:w-auto"
@@ -46,7 +45,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
           </nav>
           <div
             aria-hidden="true"
-            className="grid h-11 w-11 place-items-center rounded-full bg-gradient-to-br from-blue to-peach font-semibold text-[#121826]"
+            className="ml-auto grid h-11 w-11 place-items-center lg:ml-0 rounded-full bg-gradient-to-br from-blue to-peach font-semibold text-[#121826]"
           >
             L
           </div>
