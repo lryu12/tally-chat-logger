@@ -53,3 +53,12 @@ export function greeting(now: Date, timeZone: string): string {
   if (hour < 18) return "Good afternoon";
   return "Good evening";
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-12-21" -> "Dec 21". The date is read as written, never shifted by a time zone. */
+export function formatShortDate(iso: string): string {
+  const [, month, day] = iso.split("-").map(Number);
+  const name = MONTHS[(month ?? 0) - 1];
+  return name && day ? `${name} ${day}` : DASH;
+}

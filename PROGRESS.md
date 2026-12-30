@@ -56,11 +56,12 @@ Phase 7: the React app (Vite, TypeScript, ECharts) on the new API. The eval set 
 - [x] Static mock built: `design/dashboard-mock.html` (open it in a browser; sample data only)
 - [x] Mock approved: dark ink-blue glass cards with a weekly goals ring (DECISIONS 020)
 - [x] React app scaffold (Vite, TypeScript, Tailwind tokens from the mock, generated API types, login gate, first live numbers), served by FastAPI, with a multi-stage Docker build and CI (DECISIONS 023)
-- [ ] Build the look on real data: weekly ring and stat cards with sparklines, then Runs, then Lifts, then the nav
+- [x] Weekly ring, week strip and stat cards with sparklines on real data; hash-routed nav (#/runs)
+- [ ] Lifts, then History, in the nav
 - [x] Login by `/dashboard` link (one-time, two-step, signed cookie) and a JSON API under /api over the stats module (DECISIONS 022)
 - [x] Deployed and verified live: the link, the login button, and /api/overview with real data
 - [ ] React app: nav, week strip, insight card, stat cards with sparklines, per-exercise views
-- [ ] Runs: graphs by distance, pace, and time; PR and improvement cards
+- [x] Runs: graphs by distance, pace, and time (4W/12W/6M); PR and improvement cards
 - [ ] Lifts: a graph and summary per exercise
 - [ ] Authentication (it exposes personal data on a public URL)
 
@@ -100,3 +101,4 @@ Phase 7: the React app (Vite, TypeScript, ECharts) on the new API. The eval set 
 - 2026-12-26: dashboard login and data API built and tested locally (DECISIONS 022); not yet deployed
 - 2026-12-27: login and API deployed and verified live; mock approved, with Tailwind chosen for the React app
 - 2026-12-27: React app scaffold built and tested (43 front-end tests); FastAPI serves it; Docker image and CI updated
+- 2026-12-30: weekly ring, stat cards and the Runs page built and checked visually at desktop and phone widths (63 front-end tests); not committed yet

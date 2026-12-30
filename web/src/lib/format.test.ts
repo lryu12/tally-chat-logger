@@ -5,6 +5,7 @@ import {
   formatKm,
   formatPace,
   formatPercent,
+  formatShortDate,
   formatSignedPercent,
   greeting,
 } from "./format";
@@ -101,4 +102,9 @@ describe("greeting", () => {
   it("treats midnight as morning, not hour 24", () => {
     expect(greeting(new Date("2026-12-26T08:00:00Z"), "America/Vancouver")).toBe("Good morning");
   });
+});
+
+describe("formatShortDate", () => {
+  it("names the month and drops the zero", () => expect(formatShortDate("2026-12-05")).toBe("Dec 5"));
+  it("gives a dash for nonsense", () => expect(formatShortDate("soon")).toBe("–"));
 });
