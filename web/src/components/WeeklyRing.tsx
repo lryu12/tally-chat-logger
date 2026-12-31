@@ -26,7 +26,7 @@ export function WeeklyRing({ goals }: { goals: Overview["goals"] }) {
             {overall}
             <small className="ml-1 text-xl font-normal tracking-normal text-muted">%</small>
           </div>
-          <div className="mt-2 text-[13px] font-normal text-muted">of this week's goals</div>
+          <div className="mx-auto mt-2 max-w-[8.5rem] text-xs sm:text-[13px] font-normal text-muted sm:max-w-none">of this week's goals</div>
         </div>
       </div>
       <ul className="mx-auto mt-5 grid max-w-[360px] gap-2.5">
