@@ -87,6 +87,59 @@
         "title": "GoalOut",
         "type": "object"
       },
+      "GoalsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "distance_km": {
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Distance Km",
+            "type": "integer"
+          },
+          "lifts": {
+            "maximum": 14.0,
+            "minimum": 1.0,
+            "title": "Lifts",
+            "type": "integer"
+          },
+          "runs": {
+            "maximum": 14.0,
+            "minimum": 1.0,
+            "title": "Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "lifts",
+          "distance_km"
+        ],
+        "title": "GoalsIn",
+        "type": "object"
+      },
+      "GoalsOut": {
+        "properties": {
+          "distance_km": {
+            "title": "Distance Km",
+            "type": "integer"
+          },
+          "lifts": {
+            "title": "Lifts",
+            "type": "integer"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "lifts",
+          "distance_km"
+        ],
+        "title": "GoalsOut",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -289,6 +342,9 @@
       },
       "MeOut": {
         "properties": {
+          "goals": {
+            "$ref": "#/components/schemas/GoalsOut"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -300,7 +356,8 @@
         },
         "required": [
           "id",
-          "timezone"
+          "timezone",
+          "goals"
         ],
         "title": "MeOut",
         "type": "object"
@@ -475,6 +532,22 @@
           "reps"
         ],
         "title": "SetOut",
+        "type": "object"
+      },
+      "TimezoneIn": {
+        "additionalProperties": false,
+        "properties": {
+          "timezone": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timezone"
+        ],
+        "title": "TimezoneIn",
         "type": "object"
       },
       "ValidationError": {
@@ -715,6 +788,82 @@
           }
         },
         "summary": "Me"
+      }
+    },
+    "/api/me/goals": {
+      "put": {
+        "operationId": "set_goals_api_me_goals_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Goals"
+      }
+    },
+    "/api/me/timezone": {
+      "put": {
+        "operationId": "set_timezone_api_me_timezone_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimezoneIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Timezone"
       }
     },
     "/api/overview": {

@@ -387,3 +387,96 @@ def test_a_run_is_visible_the_moment_it_is_a_second_old(client, conn, me, clock)
     add_run(conn, me, "fresh", clock["now"] - timedelta(seconds=1), 5, 25)
 
     assert client.get("/api/overview").json()["weekly_runs"] == 1
+
+
+# --- settings: goals and time zone ---
+
+
+def test_me_reports_the_default_goals(client, me):
+    assert client.get("/api/me").json()["goals"] == {
+        "runs": 4,
+        "lifts": 3,
+        "distance_km": 40,
+    }
+
+
+def test_saved_goals_come_back_and_drive_the_weekly_ring(client, me, training):
+    saved = client.put("/api/me/goals", json={"runs": 6, "lifts": 2, "distance_km": 25})
+
+    assert saved.status_code == 200
+    assert saved.json()["goals"] == {"runs": 6, "lifts": 2, "distance_km": 25}
+    assert client.get("/api/me").json()["goals"] == saved.json()["goals"]
+    goals = client.get("/api/overview").json()["goals"]
+    assert goals["runs"] == {"done": 2, "goal": 6}
+    assert goals["lifts"] == {"done": 2, "goal": 2}
+    assert goals["distance_km"] == {"done": 15, "goal": 25}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"runs": 0, "lifts": 3, "distance_km": 40},  # below the minimum
+        {"runs": 15, "lifts": 3, "distance_km": 40},  # above the maximum
+        {"runs": 4, "lifts": 3, "distance_km": 501},
+        {"runs": 4, "lifts": 3, "distance_km": 40.5},  # whole kilometres only
+        {"runs": "four", "lifts": 3, "distance_km": 40},
+        {"runs": 4, "lifts": 3},  # missing a field
+        {"runs": 4, "lifts": 3, "distance_km": 40, "id": 1},  # nothing extra
+    ],
+)
+def test_bad_goals_are_refused_and_change_nothing(client, me, body):
+    response = client.put("/api/me/goals", json=body)
+
+    assert response.status_code == 422
+    assert client.get("/api/me").json()["goals"] == {
+        "runs": 4,
+        "lifts": 3,
+        "distance_km": 40,
+    }
+
+
+def test_goals_belong_to_the_user_who_set_them(client, conn, me):
+    other = make_user(conn, 555333)
+
+    client.put("/api/me/goals", json={"runs": 9, "lifts": 9, "distance_km": 99})
+
+    row = conn.execute("SELECT goal_runs FROM users WHERE id = %s", (other,)).fetchone()
+    assert row["goal_runs"] == 4
+
+
+def test_the_week_follows_the_saved_time_zone(client, conn, me, clock):
+    # Sun 27 Dec 20:00 UTC is Sunday 12:00 in Vancouver but Monday 05:00 in Seoul,
+    # which is already the next week.
+    clock["now"] = datetime(2026, 12, 27, 20, 0, tzinfo=UTC)
+    assert client.get("/api/overview").json()["week_start"] == "2026-12-21"
+
+    client.put("/api/me/timezone", json={"timezone": "Asia/Seoul"})
+
+    assert client.get("/api/overview").json()["week_start"] == "2026-12-28"
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Mars/Base", "", "../../etc/passwd", "america/vancouver ", "x" * 65, "UTC; DROP"],
+)
+def test_an_unknown_time_zone_is_refused(client, me, name):
+    response = client.put("/api/me/timezone", json={"timezone": name})
+
+    assert response.status_code == 422
+    assert client.get("/api/me").json()["timezone"] == "America/Vancouver"
+
+
+def test_settings_need_a_login(client):
+    goals = {"runs": 4, "lifts": 3, "distance_km": 40}
+
+    assert client.put("/api/me/goals", json=goals).status_code == 401
+    assert client.put("/api/me/timezone", json={"timezone": "UTC"}).status_code == 401
+
+
+def test_settings_are_not_accepted_from_a_plain_form_post(client, me):
+    """A form on another site can only send form encoding; the API wants JSON."""
+    response = client.put(
+        "/api/me/goals", data={"runs": 1, "lifts": 1, "distance_km": 1}
+    )
+
+    assert response.status_code == 422

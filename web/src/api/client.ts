@@ -27,3 +27,18 @@ export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T>
   if (!response.ok) throw new ApiError(response.status);
   return (await response.json()) as T;
 }
+
+/** PUT a JSON body and read the JSON answer. A 422 means the server refused the
+ *  values; it reaches the caller as an ApiError like any other failure. */
+export async function putJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(path, {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (response.status === 401) throw new AuthError();
+  if (!response.ok) throw new ApiError(response.status);
+  return (await response.json()) as T;
+}

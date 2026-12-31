@@ -49,7 +49,7 @@ Phase 7: the React app (Vite, TypeScript, ECharts) on the new API. The eval set 
 - [x] Decide definitions: run PR by distance bucket, improvement %, lift PR / estimated 1RM, what a "week" is (DECISIONS 021)
 - [x] Stats module `stats.py`: runs (weeks, PRs, improvement) and per-exercise lifts (sessions, PRs, improvement, weekly volume), with tests
 - [x] `users.timezone` defaults to America/Vancouver (the column already existed as UTC)
-- [ ] Time zone automatically from the browser (the dashboard sends its own IANA zone, so weeks follow me when I travel); weekly goals as settings instead of constants
+- [x] Time zone follows the browser, and weekly goals are settings with a Settings page (DECISIONS 024). Needs `alembic upgrade head` on Neon before deploy
 
 ### Phase 7: Web dashboard (dark, clean, visual)
 - [x] Design decisions: React + Vite + ECharts on a JSON API served by FastAPI, a login link from the bot, per-exercise lifts, a dark glass look (DECISIONS 020)
@@ -60,10 +60,9 @@ Phase 7: the React app (Vite, TypeScript, ECharts) on the new API. The eval set 
 - [ ] History in the nav
 - [x] Login by `/dashboard` link (one-time, two-step, signed cookie) and a JSON API under /api over the stats module (DECISIONS 022)
 - [x] Deployed and verified live: the link, the login button, and /api/overview with real data
-- [ ] React app: nav, week strip, insight card, stat cards with sparklines, per-exercise views
+- [ ] AI insight card
 - [x] Runs: graphs by distance, pace, and time (4W/12W/6M); PR and improvement cards
 - [x] Lifts: a card per exercise, est. 1RM over weekly volume (12W/6M/1Y), facts (best, heaviest, 4-week change, sessions)
-- [ ] Authentication (it exposes personal data on a public URL)
 
 ### Later: chat commands and the AI secretary
 - [ ] Text commands on the same stats layer: "week summary", "run 5k pr"
@@ -103,3 +102,4 @@ Phase 7: the React app (Vite, TypeScript, ECharts) on the new API. The eval set 
 - 2026-12-27: React app scaffold built and tested (43 front-end tests); FastAPI serves it; Docker image and CI updated
 - 2026-12-30: weekly ring, stat cards and the Runs page built and checked visually at desktop and phone widths (63 front-end tests); not committed yet
 - 2026-12-30: Lifts page built and checked visually at desktop and phone widths (72 front-end tests); no sparklines on the exercise cards yet
+- 2026-12-31: time zone follows the browser; weekly goals are settings (DECISIONS 024); migration 7c1e5a90b3d2 not yet applied to Neon

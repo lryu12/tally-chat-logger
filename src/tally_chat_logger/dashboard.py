@@ -11,14 +11,15 @@ import logging
 import os
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cache
 from typing import Annotated
 from urllib.parse import quote
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from tally_chat_logger.auth import (
     SESSION_COOKIE,
@@ -135,6 +136,9 @@ def logout() -> Response:
 class CurrentUser:
     id: int
     timezone: ZoneInfo
+    goal_runs: int
+    goal_lifts: int
+    goal_distance_km: int
 
 
 def _zone(name: str) -> ZoneInfo:
@@ -145,22 +149,37 @@ def _zone(name: str) -> ZoneInfo:
         return HOME_TIMEZONE
 
 
+def _load_user(conn: psycopg.Connection, user_id: int) -> CurrentUser | None:
+    """The user with this id, if they exist and are still on the allowlist. The
+    allowlist is checked on every request, not only at login, so removing an id from
+    it ends dashboard access at once instead of when the cookie runs out."""
+    row = conn.execute(
+        """
+        SELECT id, telegram_id, timezone, goal_runs, goal_lifts, goal_distance_km
+        FROM users WHERE id = %s
+        """,
+        (user_id,),
+    ).fetchone()
+    if row is None or row["telegram_id"] not in allowed_user_ids():
+        return None
+    return CurrentUser(
+        id=row["id"],
+        timezone=_zone(row["timezone"]),
+        goal_runs=row["goal_runs"],
+        goal_lifts=row["goal_lifts"],
+        goal_distance_km=row["goal_distance_km"],
+    )
+
+
 def _resolve_user(request: Request, conn: psycopg.Connection) -> CurrentUser | None:
-    """The user a valid session cookie names, or None. The allowlist is checked on
-    every request, not only at login, so removing an id from it ends dashboard access
-    at once instead of when the cookie runs out."""
+    """The user a valid session cookie names, or None."""
     secret = session_secret()
     if secret is None:
         return None
     user_id = read_session(request.cookies.get(SESSION_COOKIE), secret)
     if user_id is None:
         return None
-    row = conn.execute(
-        "SELECT id, telegram_id, timezone FROM users WHERE id = %s", (user_id,)
-    ).fetchone()
-    if row is None or row["telegram_id"] not in allowed_user_ids():
-        return None
-    return CurrentUser(id=row["id"], timezone=_zone(row["timezone"]))
+    return _load_user(conn, user_id)
 
 
 def current_user(
@@ -186,11 +205,91 @@ def home() -> Response:
     return _page("Tally", "<p>Send /dashboard to the bot for a login link.</p>")
 
 
+class GoalsOut(BaseModel):
+    runs: int
+    lifts: int
+    distance_km: int
+
+
 class MeOut(BaseModel):
     id: int
     timezone: str
+    goals: GoalsOut
+
+
+def _me(user: CurrentUser) -> MeOut:
+    return MeOut(
+        id=user.id,
+        timezone=user.timezone.key,
+        goals=GoalsOut(
+            runs=user.goal_runs,
+            lifts=user.goal_lifts,
+            distance_km=user.goal_distance_km,
+        ),
+    )
 
 
 @router.get("/api/me", response_model=MeOut)
 def me(user: Annotated[CurrentUser, Depends(current_user)]) -> MeOut:
-    return MeOut(id=user.id, timezone=user.timezone.key)
+    return _me(user)
+
+
+# --- settings ---
+# Both take a JSON body, so another site cannot forge them with a plain form post, and
+# the cookie is SameSite=Lax, so a cross-site request would not carry it anyway.
+
+
+class GoalsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The same limits as the CHECKs in the database; this is the friendly 422.
+    runs: int = Field(ge=1, le=14)
+    lifts: int = Field(ge=1, le=14)
+    distance_km: int = Field(ge=1, le=500)
+
+
+class TimezoneIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    timezone: str = Field(min_length=1, max_length=64)
+
+
+@cache
+def _known_zones() -> frozenset[str]:
+    return frozenset(available_timezones())
+
+
+@router.put("/api/me/goals", response_model=MeOut)
+def set_goals(
+    body: GoalsIn,
+    user: Annotated[CurrentUser, Depends(current_user)],
+    conn: Annotated[psycopg.Connection, Depends(get_conn)],
+) -> MeOut:
+    conn.execute(
+        """
+        UPDATE users SET goal_runs = %s, goal_lifts = %s, goal_distance_km = %s
+        WHERE id = %s
+        """,
+        (body.runs, body.lifts, body.distance_km, user.id),
+    )
+    updated = _load_user(conn, user.id)
+    assert updated is not None  # they were just authenticated
+    return _me(updated)
+
+
+@router.put("/api/me/timezone", response_model=MeOut)
+def set_timezone(
+    body: TimezoneIn,
+    user: Annotated[CurrentUser, Depends(current_user)],
+    conn: Annotated[psycopg.Connection, Depends(get_conn)],
+) -> MeOut:
+    # Only names from the tz database: never a path, and never a string that reaches
+    # the database unchecked.
+    if body.timezone not in _known_zones():
+        raise HTTPException(status_code=422, detail="Unknown time zone")
+    conn.execute(
+        "UPDATE users SET timezone = %s WHERE id = %s", (body.timezone, user.id)
+    )
+    updated = _load_user(conn, user.id)
+    assert updated is not None
+    return _me(updated)
