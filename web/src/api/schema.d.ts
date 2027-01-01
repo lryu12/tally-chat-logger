@@ -26,6 +26,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lift-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lift Stats
+         * @description Numbers across every lift: the biggest gain, the change in weekly volume, and
+         *     weekly volume for a chart. Each "change" compares the last `weeks` weeks with the
+         *     same number of weeks before. The chart shows up to 12 weeks (or `weeks`, if more),
+         *     so a short window still has a shape; it starts at the first week with a lift, so
+         *     someone who began lately gets fewer.
+         */
+        get: operations["lift_stats_api_lift_stats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/lifts": {
         parameters: {
             query?: never;
@@ -33,7 +57,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lifts */
+        /**
+         * Lifts
+         * @description One summary per exercise, most often trained in the last `weeks` weeks first.
+         *     `improvement_percent` compares the same window with the one before it.
+         */
         get: operations["lifts_api_lifts_get"];
         put?: never;
         post?: never;
@@ -314,6 +342,17 @@ export interface components {
             /** Previous */
             previous: number;
         };
+        /** LiftGainOut */
+        LiftGainOut: {
+            /** Current Lb */
+            current_lb: number;
+            /** Exercise */
+            exercise: string;
+            /** Percent */
+            percent: number;
+            /** Previous Lb */
+            previous_lb: number;
+        };
         /** LiftOut */
         LiftOut: {
             /** Exercise */
@@ -350,6 +389,21 @@ export interface components {
             /** Volume Lb */
             volume_lb: number;
         };
+        /** LiftStatsOut */
+        LiftStatsOut: {
+            /** Average Improvement Percent */
+            average_improvement_percent: number | null;
+            biggest_improvement: components["schemas"]["LiftGainOut"] | null;
+            /** Improvements */
+            improvements: components["schemas"]["LiftGainOut"][];
+            volume: components["schemas"]["ImprovementOut"] | null;
+            /** Weekly Volume */
+            weekly_volume: components["schemas"]["WeekVolumeOut"][];
+            /** Weeks */
+            weeks: number;
+            /** Workouts */
+            workouts: number;
+        };
         /** LiftSummaryOut */
         LiftSummaryOut: {
             /** Best E1Rm Lb */
@@ -365,6 +419,8 @@ export interface components {
             last_session: string;
             /** Latest E1Rm Lb */
             latest_e1rm_lb: number;
+            /** Recent Sessions */
+            recent_sessions: number;
             /** Sessions */
             sessions: number;
         };
@@ -509,9 +565,44 @@ export interface operations {
             };
         };
     };
+    lift_stats_api_lift_stats_get: {
+        parameters: {
+            query?: {
+                /** @description How many weeks back to return */
+                weeks?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiftStatsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     lifts_api_lifts_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description How many weeks back to return */
+                weeks?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -525,6 +616,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiftSummaryOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

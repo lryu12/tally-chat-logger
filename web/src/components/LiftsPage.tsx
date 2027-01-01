@@ -4,24 +4,22 @@ import type { Lift, LiftSummary } from "../api/types";
 import { liftOption } from "../lib/charts";
 import { formatSignedPercent, formatShortDate } from "../lib/format";
 import { accentFor, weeklyE1rm } from "../lib/lifts";
+import { WINDOWS, chartWeeks, windowLabel, type WindowValue } from "../lib/liftOverview";
+import { LiftOverview } from "./LiftOverview";
 import { Chart } from "./Chart";
 import { Segmented } from "./Segmented";
-
-const RANGES = [
-  { value: "12", text: "12W" },
-  { value: "26", text: "6M" },
-  { value: "52", text: "1Y" },
-] as const;
 
 function ExerciseCard({
   lift,
   color,
   selected,
+  period,
   onSelect,
 }: {
   lift: LiftSummary;
   color: string;
   selected: boolean;
+  period: string;
   onSelect: () => void;
 }) {
   return (
@@ -34,9 +32,11 @@ function ExerciseCard({
       }`}
       style={{ background: `linear-gradient(150deg, ${color}8c, rgba(30,40,55,0.5))` }}
     >
-      <h3 className="text-lg font-normal capitalize tracking-tight">{lift.exercise}</h3>
+      <h3 className="text-lg font-normal capitalize tracking-tight">{lift.exercise.replace(/_/g, " ")}</h3>
       <div className="mt-0.5 text-[11.5px] text-white/65">
-        {lift.sessions} {lift.sessions === 1 ? "session" : "sessions"} · last {formatShortDate(lift.last_session)}
+        {lift.recent_sessions} {lift.recent_sessions === 1 ? "session" : "sessions"} in {period}
+        <br />
+        last {formatShortDate(lift.last_session)}
       </div>
       <div className="mt-auto flex items-end justify-between gap-2 pt-6">
         <div className="text-[46px] font-extralight leading-none tracking-tighter">
@@ -53,14 +53,20 @@ function ExerciseCard({
   );
 }
 
-function Facts({ lift }: { lift: Lift }) {
+/** Records from the exercise's own history; the change and the session count come from
+ *  the summary, so they follow the chosen period exactly as the card above does. */
+function Facts({ lift, summary, period }: { lift: Lift; summary: LiftSummary | undefined; period: string }) {
   const { pr } = lift;
-  const recent = lift.weekly.slice(-4).reduce((n, w) => n + w.sessions, 0);
+  const change = summary?.improvement_percent;
   const rows: [string, string, string][] = [
     ["Best estimated 1RM", pr.best_e1rm_lb == null ? "–" : String(Math.round(pr.best_e1rm_lb)), "lb"],
     ["Heaviest set", String(Math.round(pr.heaviest.weight_lb)), `lb × ${pr.heaviest.reps}`],
-    ["Improvement, 4 weeks", lift.improvement ? formatSignedPercent(lift.improvement.percent).replace("%", "") : "–", "%"],
-    ["Sessions, last 4 weeks", String(recent), recent === 1 ? "session" : "sessions"],
+    [`Improvement, last ${period}`, change == null ? "–" : formatSignedPercent(change).replace("%", ""), change == null ? "" : "%"],
+    [
+      `Sessions, last ${period}`,
+      String(summary?.recent_sessions ?? 0),
+      summary?.recent_sessions === 1 ? "session" : "sessions",
+    ],
   ];
   return (
     <section aria-label="Facts" className="glass grid content-start gap-1 p-[22px]">
@@ -78,15 +84,17 @@ function Facts({ lift }: { lift: Lift }) {
 }
 
 export function LiftsPage() {
-  const lifts = useLifts();
+  const [range, setRange] = useState<WindowValue>("12");
+  const weeks = Number(range);
+  const lifts = useLifts(weeks);
   const [chosen, setChosen] = useState<string>();
-  const [range, setRange] = useState<(typeof RANGES)[number]["value"]>("26");
 
-  // Until something is picked, the most recently trained exercise (the API's first).
+  // Until something is picked, the most often trained exercise (the API's first).
   const exercise = chosen ?? lifts.data?.[0]?.exercise;
   const index = Math.max(0, lifts.data?.findIndex((l) => l.exercise === exercise) ?? 0);
   const color = accentFor(index);
-  const detail = useLift(exercise, Number(range));
+  const detail = useLift(exercise, chartWeeks(weeks));
+  const period = windowLabel(range).replace(" weeks", "w");
 
   const option = useMemo(() => {
     const d = detail.data;
@@ -99,13 +107,20 @@ export function LiftsPage() {
     });
   }, [detail.data, color]);
 
-  // From the summary, so a short range that holds no session still shows where you are.
+  // From the summary, so a short window that holds no session still shows where you are.
   const latest = lifts.data?.[index]?.latest_e1rm_lb;
 
   return (
     <>
-      <h1 className="text-5xl font-extralight tracking-tighter sm:text-6xl">Lifts</h1>
-      <p className="mt-3 text-muted">One card per exercise, with estimated 1RM and weekly volume.</p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-5xl font-extralight tracking-tighter sm:text-6xl">Lifts</h1>
+          <p className="mt-3 text-muted">Everything together first, then each exercise, most often trained first.</p>
+        </div>
+        <Segmented label="Period" options={WINDOWS} value={range} onChange={setRange} />
+      </div>
+
+      <LiftOverview window={range} />
 
       {lifts.isPending ? (
         <p className="mt-10 text-muted" role="status">Loading your lifts…</p>
@@ -115,13 +130,15 @@ export function LiftsPage() {
         <p className="mt-10 text-muted">No lifts yet. Send a workout to the bot and it will show up here.</p>
       ) : (
         <>
-          <section aria-label="Exercises" className="mt-8 grid gap-[18px] sm:grid-cols-2 xl:grid-cols-4">
+          <h2 className="mt-10 text-2xl font-extralight tracking-tight">By exercise</h2>
+          <section aria-label="Exercises" className="mt-4 grid gap-[18px] sm:grid-cols-2 xl:grid-cols-4">
             {lifts.data.map((l, i) => (
               <ExerciseCard
                 key={l.exercise}
                 lift={l}
                 color={accentFor(i)}
                 selected={l.exercise === exercise}
+                period={period}
                 onSelect={() => setChosen(l.exercise)}
               />
             ))}
@@ -132,19 +149,16 @@ export function LiftsPage() {
           ) : (
             <div className="mt-[18px] grid gap-[18px] lg:grid-cols-[1.8fr_1fr]">
               <section aria-label="Estimated 1RM" className="glass p-[22px] pb-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="text-[13px] font-normal capitalize text-muted">{exercise} · estimated 1RM</div>
-                    <div className="mt-1 text-[46px] font-extralight leading-none tracking-tighter">
-                      {latest == null ? "–" : Math.round(latest)}
-                      <span className="ml-1.5 text-sm font-normal tracking-normal text-muted">lb now</span>
-                    </div>
-                  </div>
-                  <Segmented label="Range" options={RANGES} value={range} onChange={setRange} />
+                <div className="text-[13px] font-normal capitalize text-muted">
+                  {exercise?.replace(/_/g, " ")} · estimated 1RM
+                </div>
+                <div className="mt-1 text-[46px] font-extralight leading-none tracking-tighter">
+                  {latest == null ? "–" : Math.round(latest)}
+                  <span className="ml-1.5 text-sm font-normal tracking-normal text-muted">lb now</span>
                 </div>
                 {option ? <Chart className="mt-1 h-[300px] w-full" option={option} /> : <div className="h-[300px]" role="status" aria-label="Loading" />}
               </section>
-              {detail.data ? <Facts lift={detail.data} /> : null}
+              {detail.data ? <Facts lift={detail.data} summary={lifts.data[index]} period={windowLabel(range)} /> : null}
             </div>
           )}
         </>

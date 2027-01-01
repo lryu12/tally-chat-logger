@@ -60,6 +60,7 @@ Phase 7: the React app (Vite, TypeScript, ECharts) on the new API. The eval set 
 - [ ] History in the nav
 - [x] Login by `/dashboard` link (one-time, two-step, signed cookie) and a JSON API under /api over the stats module (DECISIONS 022)
 - [x] Deployed and verified live: the link, the login button, and /api/overview with real data
+- [x] Lifts overview (biggest gain, volume change, strength change, weekly volume, ranking), exercises by frequency (DECISIONS 025); goal ring adjustable on the dashboard
 - [ ] AI insight card
 - [x] Runs: graphs by distance, pace, and time (4W/12W/6M); PR and improvement cards
 - [x] Lifts: a card per exercise, est. 1RM over weekly volume (12W/6M/1Y), facts (best, heaviest, 4-week change, sessions)
@@ -103,3 +104,4 @@ Phase 7: the React app (Vite, TypeScript, ECharts) on the new API. The eval set 
 - 2026-12-30: weekly ring, stat cards and the Runs page built and checked visually at desktop and phone widths (63 front-end tests); not committed yet
 - 2026-12-30: Lifts page built and checked visually at desktop and phone widths (72 front-end tests); no sparklines on the exercise cards yet
 - 2026-12-31: time zone follows the browser; weekly goals are settings (DECISIONS 024); migration 7c1e5a90b3d2 not yet applied to Neon
+- 2027-01-01: Lifts page leads with overall numbers and orders exercises by frequency (DECISIONS 025); the goal ring can be adjusted from the dashboard

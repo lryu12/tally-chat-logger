@@ -318,6 +318,37 @@ def lift_improvement(
     return Improvement(current, previous, (current - previous) / previous * 100)
 
 
+def volume_change(
+    sets: list[SetRecord], now: datetime, weeks: int = WINDOW_WEEKS
+) -> Improvement | None:
+    """Average weekly volume (weight * reps, every exercise together) over the last
+    `weeks` weeks against the weeks before; positive = more. The two values are
+    weekly averages, so they read as "lb a week". None if the earlier span had none."""
+    before, mid, end = _windows(now, weeks)
+    previous = sum(s.weight_lb * s.reps for s in sets if before < s.occurred_at <= mid)
+    current = sum(s.weight_lb * s.reps for s in sets if mid < s.occurred_at <= end)
+    percent = percent_change(current, previous)
+    if percent is None:
+        return None
+    return Improvement(current / weeks, previous / weeks, percent)
+
+
+def recent_sessions(
+    sessions: list[LiftSession], now: datetime, weeks: int = WINDOW_WEEKS
+) -> int:
+    """How many of one exercise's sessions fall in the last `weeks` weeks."""
+    _, mid, end = _windows(now, weeks)
+    return sum(1 for s in sessions if mid < s.occurred_at <= end)
+
+
+def workouts_in_window(
+    sets: list[SetRecord], now: datetime, weeks: int = WINDOW_WEEKS
+) -> int:
+    """Lifting workouts (not exercises) in the last `weeks` weeks."""
+    _, mid, end = _windows(now, weeks)
+    return len({s.activity_id for s in sets if mid < s.occurred_at <= end})
+
+
 @dataclass(frozen=True)
 class WeekVolume:
     week_start: date

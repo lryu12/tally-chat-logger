@@ -20,11 +20,14 @@ from tally_chat_logger.stats import (
     local_date,
     pace_improvement,
     percent_change,
+    recent_sessions,
+    volume_change,
     week_start,
     weekly_lift_volume,
     weekly_runs,
     window_heart_rate,
     window_pace,
+    workouts_in_window,
 )
 
 VAN = ZoneInfo("America/Vancouver")  # UTC-8 in winter
@@ -374,6 +377,69 @@ def test_lift_improvement_needs_weighted_sets_in_both_windows():
     assert lift_improvement([lift(1, ago(42), "squat", 200, 5)], NOW) is None
     bodyweight_only = [lift(1, ago(42), "dip", 0, 10), lift(2, ago(7), "dip", 0, 12)]
     assert lift_improvement(bodyweight_only, NOW) is None
+
+
+def test_volume_change_compares_average_weekly_volume_across_every_lift():
+    sets = [
+        lift(1, ago(42), "bench_press", 100, 10),  # 1000, previous window
+        lift(2, ago(40), "squat", 200, 5),  # 1000, previous window
+        lift(3, ago(7), "bench_press", 100, 10),  # 1000, current window
+        lift(4, ago(5), "squat", 200, 5),  # 1000
+        lift(5, ago(3), "squat", 200, 5),  # 1000, a third workout in the window
+    ]
+
+    result = volume_change(sets, NOW, weeks=4)
+
+    assert result.previous == pytest.approx(2000 / 4)  # a weekly average
+    assert result.current == pytest.approx(3000 / 4)
+    assert result.percent == pytest.approx(50)
+
+
+def test_volume_change_is_none_without_an_earlier_window_to_compare():
+    assert volume_change([lift(1, ago(7), "squat", 200, 5)], NOW) is None
+    assert volume_change([], NOW) is None
+
+
+def test_volume_change_window_includes_its_end_and_excludes_its_start():
+    sets = [
+        lift(1, ago(28), "squat", 100, 10),  # exactly 4 weeks old: the earlier window
+        lift(2, ago(0), "squat", 100, 10),  # right now: the current window
+    ]
+
+    result = volume_change(sets, NOW, weeks=4)
+
+    assert result.previous == result.current  # one 1000 lb session in each
+
+
+def test_bodyweight_sets_add_no_volume():
+    sets = [lift(1, ago(42), "dip", 0, 10), lift(2, ago(7), "dip", 0, 12)]
+    assert volume_change(sets, NOW) is None  # 0 lb before: nothing to compare with
+
+
+def test_recent_sessions_counts_only_the_window():
+    sessions = lift_sessions(
+        [
+            lift(1, ago(60), "squat", 200, 5),
+            lift(2, ago(20), "squat", 200, 5),
+            lift(3, ago(2), "squat", 200, 5),
+        ]
+    )["squat"]
+
+    assert recent_sessions(sessions, NOW, weeks=4) == 2
+    assert recent_sessions(sessions, NOW, weeks=1) == 1
+    assert recent_sessions(sessions, NOW, weeks=12) == 3
+
+
+def test_workouts_in_window_counts_a_workout_once_however_many_sets_or_lifts():
+    sets = [
+        lift(1, ago(3), "squat", 200, 5, index=1),
+        lift(1, ago(3), "squat", 200, 5, index=2),
+        lift(1, ago(3), "bench_press", 150, 5),  # same workout, another exercise
+        lift(2, ago(10), "squat", 200, 5),
+        lift(3, ago(50), "squat", 200, 5),  # outside
+    ]
+
+    assert workouts_in_window(sets, NOW, weeks=4) == 2
 
 
 def test_weekly_lift_volume_counts_sessions_and_fills_empty_weeks():

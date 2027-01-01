@@ -59,7 +59,7 @@ export function Dashboard({ me }: { me: Me }) {
   const pb = o.pr_5k;
   return (
     <>
-      <div className="grid gap-8 lg:grid-cols-[minmax(300px,0.85fr)_1.75fr] lg:gap-[34px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(300px,0.85fr)_minmax(0,1.75fr)] lg:gap-[34px]">
         <div>
           <Title me={me} />
           <p className="mt-3 max-w-[360px] leading-relaxed text-muted">{headline(o)}</p>
@@ -67,7 +67,7 @@ export function Dashboard({ me }: { me: Me }) {
         </div>
         <div className="lg:pt-24">
           <WeekStrip days={o.days} today={o.today} />
-          <section aria-label="This week" className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <section aria-label="This week" className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 xl:grid-cols-3">
             <StatCard
               title="Weekly distance"
               sub={`Mon to Sun · ${o.weekly_runs} ${o.weekly_runs === 1 ? "run" : "runs"}`}

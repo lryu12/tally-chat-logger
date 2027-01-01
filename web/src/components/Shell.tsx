@@ -9,7 +9,7 @@ const NAV: readonly { name: string; route?: Route }[] = [
   { name: "History" },
 ];
 
-const PILL = "whitespace-nowrap rounded-full px-4 py-2.5 text-sm sm:px-5";
+const PILL = "whitespace-nowrap rounded-full px-3 py-2.5 text-[13px] sm:px-5 sm:text-sm";
 
 export function Shell({ route, children }: { route: Route; children: ReactNode }) {
   return (
@@ -20,7 +20,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
           <div aria-hidden="true" className="hidden lg:block lg:w-11" />
           <nav
             aria-label="Main"
-            className="order-last flex w-full justify-center gap-1 overflow-x-auto rounded-full border border-line bg-white/[0.04] p-1.5 sm:gap-2 lg:order-none lg:w-auto"
+            className="order-last flex w-full justify-start gap-1 overflow-x-auto sm:justify-center rounded-full border border-line bg-white/[0.04] p-1.5 sm:gap-2 lg:order-none lg:w-auto"
           >
             {NAV.map(({ name, route: target }) =>
               target ? (

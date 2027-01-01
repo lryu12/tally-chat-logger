@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AuthError, getJson, putJson } from "./client";
-import type { Goals, Lift, LiftSummary, Me, Overview, Runs } from "./types";
+import { withGoals } from "../lib/goals";
+import type { Goals, Lift, LiftStats, LiftSummary, Me, Overview, Runs } from "./types";
 
 // A missing login will not fix itself by asking again; anything else gets one retry.
 const retry = (failures: number, error: Error) =>
@@ -33,10 +34,21 @@ export function useRuns(weeks = 12) {
   });
 }
 
-export function useLifts() {
+/** Every exercise, most often trained in the last `weeks` weeks first. */
+export function useLifts(weeks = 12) {
   return useQuery({
-    queryKey: ["lifts"],
-    queryFn: ({ signal }) => getJson<LiftSummary[]>("/api/lifts", signal),
+    queryKey: ["lifts", weeks],
+    queryFn: ({ signal }) => getJson<LiftSummary[]>(`/api/lifts?weeks=${weeks}`, signal),
+    retry,
+    staleTime: 60_000,
+  });
+}
+
+/** The numbers across every lift: biggest gain, volume change, weekly volume. */
+export function useLiftStats(weeks = 12) {
+  return useQuery({
+    queryKey: ["lift-stats", weeks],
+    queryFn: ({ signal }) => getJson<LiftStats>(`/api/lift-stats?weeks=${weeks}`, signal),
     retry,
     staleTime: 60_000,
   });
@@ -66,6 +78,8 @@ export function useSaveGoals() {
     mutationFn: (goals: Goals) => putJson<Me>("/api/me/goals", goals),
     onSuccess: (me) => {
       client.setQueryData(["me"], me);
+      // Show the new goals straight away; the refetch below then confirms them.
+      client.setQueryData<Overview>(["overview"], (old) => (old ? withGoals(old, me.goals) : old));
       void refreshWeeklyData(client);
     },
   });
