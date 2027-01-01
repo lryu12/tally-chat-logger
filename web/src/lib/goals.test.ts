@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseGoals, sameGoals, toDraft } from "./goals";
+import type { Overview } from "../api/types";
+import { nudge, parseGoals, sameGoals, toDraft, withGoals } from "./goals";
 
 const good = { runs: 4, lifts: 3, distance_km: 40 };
 
@@ -33,5 +34,43 @@ describe("sameGoals", () => {
   it("compares every field", () => {
     expect(sameGoals(good, { ...good })).toBe(true);
     expect(sameGoals(good, { ...good, distance_km: 41 })).toBe(false);
+  });
+});
+
+describe("nudge", () => {
+  it("moves runs and lifts by one and distance by five", () => {
+    expect(nudge(good, "runs", 1).runs).toBe(5);
+    expect(nudge(good, "lifts", -1).lifts).toBe(2);
+    expect(nudge(good, "distance_km", 1).distance_km).toBe(45);
+  });
+  it("leaves the other goals alone", () => {
+    expect(nudge(good, "runs", 1)).toEqual({ ...good, runs: 5 });
+  });
+  it("stops at the limits instead of going past them", () => {
+    expect(nudge({ ...good, runs: 1 }, "runs", -1).runs).toBe(1);
+    expect(nudge({ ...good, runs: 14 }, "runs", 1).runs).toBe(14);
+    expect(nudge({ ...good, distance_km: 3 }, "distance_km", -1).distance_km).toBe(1);
+    expect(nudge({ ...good, distance_km: 498 }, "distance_km", 1).distance_km).toBe(500);
+  });
+});
+
+describe("withGoals", () => {
+  const overview = {
+    weekly_runs: 2,
+    goals: { runs: { done: 2, goal: 4 }, lifts: { done: 1, goal: 3 }, distance_km: { done: 12.5, goal: 40 } },
+  } as unknown as Overview;
+
+  it("changes the goals and keeps the progress", () => {
+    const next = withGoals(overview, { runs: 6, lifts: 2, distance_km: 55 });
+    expect(next.goals).toEqual({
+      runs: { done: 2, goal: 6 },
+      lifts: { done: 1, goal: 2 },
+      distance_km: { done: 12.5, goal: 55 },
+    });
+    expect(next.weekly_runs).toBe(2);
+  });
+  it("does not change the original", () => {
+    withGoals(overview, { runs: 6, lifts: 2, distance_km: 55 });
+    expect(overview.goals["runs"]?.goal).toBe(4);
   });
 });
