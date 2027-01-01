@@ -8,9 +8,13 @@ import type { Me, Overview, Runs } from "./api/types";
 // jsdom has no canvas; the charts are decoration, so tests check the text around them.
 vi.mock("./components/Chart", () => ({ Chart: () => null }));
 
+// Where the browser says it is. Tests change it to simulate travelling.
+const browser = vi.hoisted(() => ({ zone: "America/Vancouver" as string | null }));
+vi.mock("./lib/browserZone", () => ({ browserTimeZone: () => browser.zone }));
+
 const runs: Runs = { weeks: [], prs: [], pace_improvement: null, distance_change: null };
 
-const me: Me = { id: 1, timezone: "America/Vancouver" };
+const me: Me = { id: 1, timezone: "America/Vancouver", goals: { runs: 4, lifts: 3, distance_km: 40 } };
 
 const overview: Overview = {
   today: "2026-12-26",
@@ -60,7 +64,10 @@ function renderApp() {
   );
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  browser.zone = "America/Vancouver";
+});
 
 describe("App", () => {
   it("tells a visitor without a login how to get one", async () => {
@@ -162,5 +169,71 @@ describe("App", () => {
     renderApp();
 
     expect(screen.getByRole("status")).toHaveTextContent("Loading");
+  });
+
+  it("tells the server when the browser is in another time zone, and reloads the week", async () => {
+    browser.zone = "Asia/Seoul";
+    let saved: unknown;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/api/me/timezone") {
+          saved = JSON.parse(String(init?.body));
+          // Slower than the dashboard's own requests, as on a real network, so the
+          // week was already fetched in the old zone by the time this lands.
+          await new Promise((r) => setTimeout(r, 40));
+          return reply({ ...me, timezone: "Asia/Seoul" });
+        }
+        if (url === "/api/me") return reply(me);
+        if (url === "/api/overview") return reply(overview);
+        if (url === "/api/runs?weeks=12") return reply(runs);
+        throw new Error(`unexpected request to ${url}`);
+      }),
+    );
+
+    renderApp();
+
+    await screen.findByRole("heading", { name: "Dashboard" });
+    await vi.waitFor(() => expect(saved).toEqual({ timezone: "Asia/Seoul" }));
+    // The week's numbers depend on the zone, so they are asked for again.
+    await vi.waitFor(() =>
+      expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === "/api/overview").length).toBe(2),
+    );
+  });
+
+  it("does not touch the server when the zone already matches", async () => {
+    stubApi({ "/api/me": () => reply(me), "/api/overview": () => reply(overview), "/api/runs?weeks=12": () => reply(runs) });
+
+    renderApp();
+
+    await screen.findByRole("heading", { name: "Dashboard" });
+    const paths = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(paths).not.toContain("/api/me/timezone");
+  });
+
+  it("leaves things as they were, without retrying, if the server refuses the zone", async () => {
+    browser.zone = "Etc/Unknown";
+    let attempts = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/me/timezone") {
+          attempts++;
+          return reply({ detail: "Unknown time zone" }, 422);
+        }
+        if (url === "/api/me") return reply(me);
+        if (url === "/api/overview") return reply(overview);
+        return reply(runs);
+      }),
+    );
+
+    renderApp();
+
+    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+    await vi.waitFor(() => expect(attempts).toBe(1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(attempts).toBe(1);
   });
 });

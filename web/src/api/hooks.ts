@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { AuthError, getJson } from "./client";
-import type { Lift, LiftSummary, Me, Overview, Runs } from "./types";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AuthError, getJson, putJson } from "./client";
+import type { Goals, Lift, LiftSummary, Me, Overview, Runs } from "./types";
 
 // A missing login will not fix itself by asking again; anything else gets one retry.
 const retry = (failures: number, error: Error) =>
@@ -51,5 +51,22 @@ export function useLift(exercise: string | undefined, weeks: number) {
     enabled: exercise != null,
     retry,
     staleTime: 60_000,
+  });
+}
+
+/** Everything computed from the user's time zone or goals, so it is fetched again
+ *  after either changes. The user's own record ("me") is replaced directly instead. */
+export function refreshWeeklyData(client: ReturnType<typeof useQueryClient>) {
+  return client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== "me" });
+}
+
+export function useSaveGoals() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (goals: Goals) => putJson<Me>("/api/me/goals", goals),
+    onSuccess: (me) => {
+      client.setQueryData(["me"], me);
+      void refreshWeeklyData(client);
+    },
   });
 }

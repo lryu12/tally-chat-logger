@@ -19,8 +19,6 @@ from tally_chat_logger.deps import get_conn, get_now
 
 router = APIRouter(prefix="/api")
 
-# Placeholders until a person can set their own goals.
-WEEKLY_GOALS = {"runs": 4, "lifts": 3, "distance_km": 40}
 _WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 Weeks = Annotated[int, Query(ge=1, le=104, description="How many weeks back to return")]
@@ -205,11 +203,9 @@ def overview(
         week_start=monday,
         days=days,
         goals={
-            "runs": GoalOut(done=len(week_runs), goal=WEEKLY_GOALS["runs"]),
-            "lifts": GoalOut(done=lift_workouts, goal=WEEKLY_GOALS["lifts"]),
-            "distance_km": GoalOut(
-                done=distance_m / 1000, goal=WEEKLY_GOALS["distance_km"]
-            ),
+            "runs": GoalOut(done=len(week_runs), goal=user.goal_runs),
+            "lifts": GoalOut(done=lift_workouts, goal=user.goal_lifts),
+            "distance_km": GoalOut(done=distance_m / 1000, goal=user.goal_distance_km),
         },
         weekly_runs=len(week_runs),
         weekly_distance_m=distance_m,

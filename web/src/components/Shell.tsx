@@ -43,12 +43,16 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
               ),
             )}
           </nav>
-          <div
-            aria-hidden="true"
-            className="ml-auto grid h-11 w-11 place-items-center lg:ml-0 rounded-full bg-gradient-to-br from-blue to-peach font-semibold text-[#121826]"
+          <a
+            href="#/settings"
+            aria-label="Settings"
+            aria-current={route === "settings" ? "page" : undefined}
+            className={`ml-auto grid h-11 w-11 place-items-center rounded-full bg-gradient-to-br from-blue to-peach font-semibold text-[#121826] lg:ml-0 ${
+              route === "settings" ? "ring-2 ring-ink" : ""
+            }`}
           >
             L
-          </div>
+          </a>
         </header>
         <main className="mt-8">{children}</main>
       </div>

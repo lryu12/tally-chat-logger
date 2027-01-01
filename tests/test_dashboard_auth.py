@@ -346,7 +346,11 @@ def test_a_logged_in_browser_can_use_the_api(client, conn):
     response = client.get("/api/me")
 
     assert response.status_code == 200
-    assert response.json() == {"id": user_id, "timezone": "America/Vancouver"}
+    assert response.json() == {
+        "id": user_id,
+        "timezone": "America/Vancouver",
+        "goals": {"runs": 4, "lifts": 3, "distance_km": 40},
+    }
 
 
 def test_the_users_own_timezone_is_used(client, conn):

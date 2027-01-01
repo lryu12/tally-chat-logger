@@ -246,7 +246,28 @@ def test_the_whole_login_flow_works_through_the_real_stack(committed_user, monke
     assert sent_link.status_code == 200
     assert opened.status_code == 200
     assert pressed.status_code == 303
-    assert me.json() == {"id": user_id, "timezone": "America/Vancouver"}
+    assert me.json() == {
+        "id": user_id,
+        "timezone": "America/Vancouver",
+        "goals": {"runs": 4, "lifts": 3, "distance_km": 40},
+    }
+    # Settings are writes too: they must survive the request, not roll back with it.
+    goals = client.put("/api/me/goals", json={"runs": 5, "lifts": 2, "distance_km": 55})
+    zone = client.put("/api/me/timezone", json={"timezone": "Asia/Seoul"})
+    assert goals.status_code == zone.status_code == 200
+    saved = from_outside(
+        """
+        SELECT timezone, goal_runs, goal_lifts, goal_distance_km
+        FROM users WHERE id = %s
+        """,
+        (user_id,),
+    )
+    assert (saved["timezone"], saved["goal_runs"], saved["goal_lifts"]) == (
+        "Asia/Seoul",
+        5,
+        2,
+    )
+    assert saved["goal_distance_km"] == 55
     stored = from_outside(
         "SELECT parse_status FROM raw_messages WHERE external_id = %s", (f"{TG_ID}:11",)
     )
