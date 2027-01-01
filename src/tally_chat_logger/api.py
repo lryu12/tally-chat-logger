@@ -97,10 +97,28 @@ class LiftOut(BaseModel):
 class LiftSummaryOut(BaseModel):
     exercise: str
     sessions: int
+    recent_sessions: int  # of those, how many fall in the requested window
     last_session: date
     latest_e1rm_lb: float
     best_e1rm_lb: float
     improvement_percent: float | None
+
+
+class LiftGainOut(BaseModel):
+    exercise: str
+    percent: float
+    current_lb: float  # best estimated 1RM in the window
+    previous_lb: float  # best estimated 1RM in the window before it
+
+
+class LiftStatsOut(BaseModel):
+    weeks: int  # the window the comparison numbers cover
+    workouts: int  # lifting workouts in the window
+    biggest_improvement: LiftGainOut | None  # None unless some lift got stronger
+    average_improvement_percent: float | None  # mean over lifts that have a comparison
+    volume: ImprovementOut | None  # average weekly lb: window against the one before
+    weekly_volume: list[WeekVolumeOut]  # every exercise together
+    improvements: list[LiftGainOut]  # every lift with a comparison, biggest first
 
 
 class DayOut(BaseModel):
@@ -252,24 +270,87 @@ def lifts(
     user: Annotated[CurrentUser, Depends(current_user)],
     conn: Annotated[psycopg.Connection, Depends(get_conn)],
     now: Annotated[datetime, Depends(get_now)],
+    weeks: Weeks = 12,
 ) -> list[LiftSummaryOut]:
+    """One summary per exercise, most often trained in the last `weeks` weeks first.
+    `improvement_percent` compares the same window with the one before it."""
     sets = stats.fetch_lift_sets(conn, user.id)
     summaries = []
     for exercise, sessions in stats.lift_sessions(sets).items():
         own = [s for s in sets if s.exercise == exercise]
-        improvement = stats.lift_improvement(own, now)
+        improvement = stats.lift_improvement(own, now, weeks)
         summaries.append(
             LiftSummaryOut(
                 exercise=exercise,
                 sessions=len(sessions),
+                recent_sessions=stats.recent_sessions(sessions, now, weeks),
                 last_session=stats.local_date(sessions[-1].occurred_at, user.timezone),
                 latest_e1rm_lb=sessions[-1].best_e1rm_lb,
                 best_e1rm_lb=max(s.best_e1rm_lb for s in sessions),
                 improvement_percent=improvement.percent if improvement else None,
             )
         )
-    # Most recently trained first: the dashboard's cards lead with what you did lately.
-    return sorted(summaries, key=lambda s: s.last_session, reverse=True)
+    # Most often trained lately first; then most often ever, then most recent, and the
+    # name last so the order never depends on how the rows came out of the database.
+    return sorted(
+        summaries,
+        key=lambda s: (
+            -s.recent_sessions,
+            -s.sessions,
+            -s.last_session.toordinal(),
+            s.exercise,
+        ),
+    )
+
+
+@router.get("/lift-stats", response_model=LiftStatsOut)
+def lift_stats(
+    user: Annotated[CurrentUser, Depends(current_user)],
+    conn: Annotated[psycopg.Connection, Depends(get_conn)],
+    now: Annotated[datetime, Depends(get_now)],
+    weeks: Weeks = 12,
+) -> LiftStatsOut:
+    """Numbers across every lift: the biggest gain, the change in weekly volume, and
+    weekly volume for a chart. Each "change" compares the last `weeks` weeks with the
+    same number of weeks before. The chart shows up to 12 weeks (or `weeks`, if more),
+    so a short window still has a shape; it starts at the first week with a lift, so
+    someone who began lately gets fewer."""
+    sets = stats.fetch_lift_sets(conn, user.id)
+    today = stats.local_date(now, user.timezone)
+
+    gains = []
+    for exercise in {s.exercise for s in sets}:
+        change = stats.lift_improvement(
+            [s for s in sets if s.exercise == exercise], now, weeks
+        )
+        if change is not None:
+            gains.append(
+                LiftGainOut(
+                    exercise=exercise,
+                    percent=change.percent,
+                    current_lb=change.current,
+                    previous_lb=change.previous,
+                )
+            )
+    gains.sort(key=lambda g: (-g.percent, g.exercise))
+
+    volume = stats.weekly_lift_volume(sets, user.timezone, through=today)
+    return LiftStatsOut(
+        weeks=weeks,
+        workouts=stats.workouts_in_window(sets, now, weeks),
+        biggest_improvement=gains[0] if gains and gains[0].percent > 0 else None,
+        average_improvement_percent=(
+            sum(g.percent for g in gains) / len(gains) if gains else None
+        ),
+        volume=_improvement(stats.volume_change(sets, now, weeks)),
+        weekly_volume=[
+            WeekVolumeOut(
+                week_start=w.week_start, sessions=w.sessions, volume_lb=w.volume_lb
+            )
+            for w in volume[-max(weeks, 12) :]
+        ],
+        improvements=gains,
+    )
 
 
 @router.get("/lifts/{exercise}", response_model=LiftOut)

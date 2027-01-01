@@ -176,6 +176,34 @@
         "title": "ImprovementOut",
         "type": "object"
       },
+      "LiftGainOut": {
+        "properties": {
+          "current_lb": {
+            "title": "Current Lb",
+            "type": "number"
+          },
+          "exercise": {
+            "title": "Exercise",
+            "type": "string"
+          },
+          "percent": {
+            "title": "Percent",
+            "type": "number"
+          },
+          "previous_lb": {
+            "title": "Previous Lb",
+            "type": "number"
+          }
+        },
+        "required": [
+          "exercise",
+          "percent",
+          "current_lb",
+          "previous_lb"
+        ],
+        "title": "LiftGainOut",
+        "type": "object"
+      },
       "LiftOut": {
         "properties": {
           "exercise": {
@@ -294,6 +322,74 @@
         "title": "LiftSessionOut",
         "type": "object"
       },
+      "LiftStatsOut": {
+        "properties": {
+          "average_improvement_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Improvement Percent"
+          },
+          "biggest_improvement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiftGainOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "improvements": {
+            "items": {
+              "$ref": "#/components/schemas/LiftGainOut"
+            },
+            "title": "Improvements",
+            "type": "array"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImprovementOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weekly_volume": {
+            "items": {
+              "$ref": "#/components/schemas/WeekVolumeOut"
+            },
+            "title": "Weekly Volume",
+            "type": "array"
+          },
+          "weeks": {
+            "title": "Weeks",
+            "type": "integer"
+          },
+          "workouts": {
+            "title": "Workouts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "weeks",
+          "workouts",
+          "biggest_improvement",
+          "average_improvement_percent",
+          "volume",
+          "weekly_volume",
+          "improvements"
+        ],
+        "title": "LiftStatsOut",
+        "type": "object"
+      },
       "LiftSummaryOut": {
         "properties": {
           "best_e1rm_lb": {
@@ -324,6 +420,10 @@
             "title": "Latest E1Rm Lb",
             "type": "number"
           },
+          "recent_sessions": {
+            "title": "Recent Sessions",
+            "type": "integer"
+          },
           "sessions": {
             "title": "Sessions",
             "type": "integer"
@@ -332,6 +432,7 @@
         "required": [
           "exercise",
           "sessions",
+          "recent_sessions",
           "last_session",
           "latest_e1rm_lb",
           "best_e1rm_lb",
@@ -697,9 +798,71 @@
         "summary": "Home"
       }
     },
+    "/api/lift-stats": {
+      "get": {
+        "description": "Numbers across every lift: the biggest gain, the change in weekly volume, and\nweekly volume for a chart. Each \"change\" compares the last `weeks` weeks with the\nsame number of weeks before. The chart shows up to 12 weeks (or `weeks`, if more),\nso a short window still has a shape; it starts at the first week with a lift, so\nsomeone who began lately gets fewer.",
+        "operationId": "lift_stats_api_lift_stats_get",
+        "parameters": [
+          {
+            "description": "How many weeks back to return",
+            "in": "query",
+            "name": "weeks",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "description": "How many weeks back to return",
+              "maximum": 104,
+              "minimum": 1,
+              "title": "Weeks",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiftStatsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lift Stats"
+      }
+    },
     "/api/lifts": {
       "get": {
+        "description": "One summary per exercise, most often trained in the last `weeks` weeks first.\n`improvement_percent` compares the same window with the one before it.",
         "operationId": "lifts_api_lifts_get",
+        "parameters": [
+          {
+            "description": "How many weeks back to return",
+            "in": "query",
+            "name": "weeks",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "description": "How many weeks back to return",
+              "maximum": 104,
+              "minimum": 1,
+              "title": "Weeks",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -714,6 +877,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Lifts"

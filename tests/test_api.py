@@ -118,7 +118,15 @@ def training(conn, me):
 
 
 @pytest.mark.parametrize(
-    "path", ["/api/me", "/api/overview", "/api/runs", "/api/lifts", "/api/lifts/squat"]
+    "path",
+    [
+        "/api/me",
+        "/api/overview",
+        "/api/runs",
+        "/api/lifts",
+        "/api/lift-stats",
+        "/api/lifts/squat",
+    ],
 )
 def test_every_endpoint_refuses_a_visitor_who_is_not_logged_in(client, path):
     assert client.get(path).status_code == 401
@@ -289,10 +297,11 @@ def test_runs_never_include_another_users_data(client, conn, training):
 # --- lifts ---
 
 
-def test_lifts_lists_each_exercise_most_recent_first(client, training):
+def test_lifts_with_equal_frequency_list_the_most_recent_first(client, training):
     body = client.get("/api/lifts").json()
 
-    assert [x["exercise"] for x in body] == ["squat", "bench_press"]  # squat was Dec 25
+    # One session each lately and in all, so the tie goes to the more recent: squat, Dec 25.
+    assert [x["exercise"] for x in body] == ["squat", "bench_press"]
     bench = body[1]
     assert bench["sessions"] == 1
     assert bench["last_session"] == "2026-12-23"
@@ -480,3 +489,145 @@ def test_settings_are_not_accepted_from_a_plain_form_post(client, me):
     )
 
     assert response.status_code == 422
+
+
+# --- lifts: most often trained first, and the overall numbers ---
+
+
+@pytest.fixture
+def stronger(conn, training):
+    """Two lifts that each got stronger, bench in more sessions than squat.
+
+    NOW is Sat 26 Dec. With a 4-week window the current one is 28 Nov to 26 Dec.
+    bench: 145x5 on 10 Nov, then 155x5 (x2 sets) on 23 Dec and 155x5 on 16 Dec.
+    squat: 200x5 on 12 Nov, then 225x5 on 25 Dec (from `training`).
+    """
+    add_lift(conn, training, "b0", at(10, month=11), [("bench_press", 1, 145, 5)])
+    add_lift(conn, training, "b1", at(16), [("bench_press", 1, 155, 5)])
+    add_lift(conn, training, "s0", at(12, month=11), [("squat", 1, 200, 5)])
+    return training
+
+
+def test_lifts_are_listed_by_how_often_they_were_trained_not_how_recently(
+    client, stronger
+):
+    body = client.get("/api/lifts?weeks=4").json()
+
+    # Bench: 2 sessions this window (16 and 23 Dec); squat: 1 (25 Dec), though squat
+    # was trained more recently.
+    assert [(x["exercise"], x["recent_sessions"]) for x in body] == [
+        ("bench_press", 2),
+        ("squat", 1),
+    ]
+
+
+def test_the_window_decides_what_counts_as_often(client, stronger):
+    # Over 12 weeks bench has 3 sessions and squat 2: same order, bigger numbers.
+    body = client.get("/api/lifts?weeks=12").json()
+    assert [(x["exercise"], x["recent_sessions"]) for x in body] == [
+        ("bench_press", 3),
+        ("squat", 2),
+    ]
+    # Over one week only the 25 Dec squat and the 23 Dec bench fall inside; the older
+    # bench session on 16 Dec does not.
+    one = {
+        x["exercise"]: x["recent_sessions"]
+        for x in client.get("/api/lifts?weeks=1").json()
+    }
+    assert one == {"bench_press": 1, "squat": 1}
+
+
+def test_a_lift_not_trained_in_the_window_is_listed_last_not_dropped(
+    client, conn, stronger
+):
+    add_lift(conn, stronger, "old", at(1, month=9), [("deadlift", 1, 300, 3)])
+
+    body = client.get("/api/lifts?weeks=4").json()
+
+    assert [x["exercise"] for x in body][-1] == "deadlift"
+    assert body[-1]["recent_sessions"] == 0
+
+
+def test_each_lifts_improvement_follows_the_window(client, stronger):
+    body = {x["exercise"]: x for x in client.get("/api/lifts?weeks=4").json()}
+
+    # Same reps, so the 1RM moves with the weight: 145 to 155 is +6.9%.
+    assert body["bench_press"]["improvement_percent"] == pytest.approx(10 / 145 * 100)
+    assert body["squat"]["improvement_percent"] == pytest.approx(12.5)
+
+
+def test_lift_stats_name_the_biggest_improvement(client, stronger):
+    body = client.get("/api/lift-stats?weeks=4").json()
+
+    best = body["biggest_improvement"]
+    assert best["exercise"] == "squat"  # +12.5% beats bench's +6.9%
+    assert best["percent"] == pytest.approx(12.5)
+    assert best["previous_lb"] == pytest.approx(200 * (1 + 5 / 30))
+    assert best["current_lb"] == pytest.approx(225 * (1 + 5 / 30))
+    assert [g["exercise"] for g in body["improvements"]] == ["squat", "bench_press"]
+    assert body["average_improvement_percent"] == pytest.approx((12.5 + 100 / 14.5) / 2)
+
+
+def test_lift_stats_volume_is_a_weekly_average_over_every_lift(client, stronger):
+    body = client.get("/api/lift-stats?weeks=4").json()
+
+    # Earlier 4 weeks: bench 145x5 + squat 200x5 = 725 + 1000. This 4 weeks: bench 155x5
+    # on 16 Dec and 155x5x2 on 23 Dec = 775 + 1550, squat 225x5 = 1125.
+    volume = body["volume"]
+    assert volume["previous"] == pytest.approx((725 + 1000) / 4)
+    assert volume["current"] == pytest.approx((775 + 1550 + 1125) / 4)
+    assert volume["percent"] == pytest.approx((3450 - 1725) / 1725 * 100)
+    assert body["workouts"] == 3  # 16, 23 and 25 Dec
+
+
+def test_lift_stats_chart_adds_every_exercise_together(client, stronger):
+    body = client.get("/api/lift-stats?weeks=4").json()
+
+    weeks = body["weekly_volume"]
+    assert weeks[0]["week_start"] == "2026-11-09"  # the first week with a lift
+    assert len(weeks) == 7  # 9 Nov to 21 Dec: no padding before the first lift
+    assert weeks[-1]["week_start"] == "2026-12-21"
+    # The week of 21 Dec: bench 155x5x2 (23 Dec) and squat 225x5 (25 Dec).
+    assert weeks[-1]["volume_lb"] == pytest.approx(1550 + 1125)
+    assert weeks[-1]["sessions"] == 2
+
+
+def test_the_chart_shows_twelve_weeks_for_a_short_window_and_more_for_a_long_one(
+    client, conn, stronger
+):
+    add_lift(
+        conn, stronger, "old", at(1, month=9), [("deadlift", 1, 300, 3)]
+    )  # week of 31 Aug
+
+    short = client.get("/api/lift-stats?weeks=4").json()["weekly_volume"]
+    long = client.get("/api/lift-stats?weeks=26").json()["weekly_volume"]
+
+    assert len(short) == 12  # capped: 12 weeks ending this week
+    assert short[-1]["week_start"] == "2026-12-21"
+    assert len(long) == 17  # everything since 31 Aug, fewer than the 26 asked for
+
+
+def test_lift_stats_have_no_winner_when_nothing_got_stronger(client, conn, me):
+    add_lift(conn, me, "a", at(10, month=11), [("squat", 1, 250, 5)])
+    add_lift(conn, me, "b", at(20), [("squat", 1, 225, 5)])  # weaker than before
+
+    body = client.get("/api/lift-stats?weeks=4").json()
+
+    assert body["biggest_improvement"] is None  # a drop is not an improvement
+    assert body["improvements"][0]["percent"] < 0  # but the ranking still shows it
+
+
+def test_lift_stats_with_no_lifts_are_empty_not_an_error(client, me):
+    body = client.get("/api/lift-stats").json()
+
+    assert body["biggest_improvement"] is None
+    assert body["average_improvement_percent"] is None
+    assert body["volume"] is None
+    assert body["weekly_volume"] == []
+    assert body["workouts"] == 0
+
+
+@pytest.mark.parametrize("weeks", [0, 105, -1, "x"])
+def test_lift_stats_refuse_a_silly_window(client, me, weeks):
+    assert client.get(f"/api/lift-stats?weeks={weeks}").status_code == 422
+    assert client.get(f"/api/lifts?weeks={weeks}").status_code == 422

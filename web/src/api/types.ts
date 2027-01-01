@@ -13,3 +13,5 @@ export type DistancePR = Schemas["DistancePROut"];
 export type Improvement = Schemas["ImprovementOut"];
 export type LiftSummary = Schemas["LiftSummaryOut"];
 export type Lift = Schemas["LiftOut"];
+export type LiftStats = Schemas["LiftStatsOut"];
+export type LiftGain = Schemas["LiftGainOut"];
